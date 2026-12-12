@@ -519,6 +519,253 @@
     padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 500; display: none; z-index: 70;
     box-shadow: 0 10px 26px rgba(0,0,0,.45); white-space: nowrap;
   }
+
+  /* === Swipe Session Switch Indicator === */
+  #swipePill {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.92);
+    background: rgba(15, 23, 42, 0.92); color: #fff; border: 1px solid var(--border-strong);
+    padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    display: flex; align-items: center; gap: 8px; z-index: 65; pointer-events: none;
+    opacity: 0; transition: opacity .15s, transform .15s; box-shadow: 0 12px 30px rgba(0,0,0,.4);
+    max-width: 82vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #swipePill.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+  /* === Theme Picker Cards === */
+  .theme-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .theme-card {
+    display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px;
+    border: 2px solid var(--border); background: var(--surface2); color: var(--text);
+    cursor: pointer; text-align: left; transition: border-color .15s, transform .12s;
+  }
+  .theme-card:active { transform: scale(0.98); }
+  .theme-card.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .theme-preview {
+    height: 76px; border-radius: 10px; position: relative; overflow: hidden;
+    border: 1px solid rgba(128,128,128,0.25); display: flex; flex-direction: column; justify-content: space-between; padding: 6px;
+  }
+  .theme-preview-bar { height: 14px; border-radius: 4px; width: 100%; }
+  .theme-preview-bubbles { display: flex; flex-direction: column; gap: 4px; }
+  .theme-preview-b1 { height: 10px; width: 62%; border-radius: 5px; }
+  .theme-preview-b2 { height: 10px; width: 46%; border-radius: 5px; align-self: flex-end; }
+  .theme-name { font-size: 13.5px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .theme-desc { font-size: 11px; color: var(--muted); line-height: 1.35; }
+
+  /* === Theme: OLED Pure Black === */
+  html[data-theme="oled"] {
+    --bg: #000000;
+    --surface: #0a0c10;
+    --surface2: #12151c;
+    --surface3: #1b202b;
+    --border: rgba(148,163,184,0.16);
+    --border-strong: rgba(148,163,184,0.28);
+  }
+  html[data-theme="oled"] header { background: rgba(0,0,0,0.92); }
+  html[data-theme="oled"] .composer-wrap { background: rgba(0,0,0,0.96); }
+
+  /* === Theme: Clean Daylight === */
+  html[data-theme="light"] {
+    --bg: #f3f6fb;
+    --surface: #ffffff;
+    --surface2: #eef2f7;
+    --surface3: #e2e8f0;
+    --border: rgba(15,23,42,0.1);
+    --border-strong: rgba(15,23,42,0.18);
+    --text: #0f172a;
+    --text-soft: #334155;
+    --muted: #64748b;
+    --accent: #2563eb;
+    --accent-soft: rgba(37,99,235,0.12);
+    --purple: #7c3aed;
+    --purple-soft: rgba(124,58,237,0.12);
+  }
+  html[data-theme="light"] header { background: rgba(255,255,255,0.9); }
+  html[data-theme="light"] .composer-wrap { background: rgba(255,255,255,0.94); }
+  html[data-theme="light"] .composer-box { background: #f8fafc; }
+  html[data-theme="light"] #input, html[data-theme="light"] .field-input, html[data-theme="light"] #searchInput { color: #0f172a; }
+  html[data-theme="light"] .msg-assistant { background: #ffffff; color: #0f172a; box-shadow: 0 2px 10px rgba(15,23,42,0.05); }
+  html[data-theme="light"] .msg-assistant pre, html[data-theme="light"] #viewerBody .doc-code { background: #f1f5f9; color: #0f172a; }
+  html[data-theme="light"] .msg-assistant code { background: rgba(15,23,42,0.07); color: #1d4ed8; }
+  html[data-theme="light"] .msg-assistant pre code { background: transparent; color: #0f172a; }
+  html[data-theme="light"] .u-hero-val, html[data-theme="light"] .u-val { color: #0f172a; }
+  html[data-theme="light"] details.thinking-card { background: rgba(124,58,237,0.06); }
+  html[data-theme="light"] details.tool-card, html[data-theme="light"] details.activity-group { background: rgba(255,255,255,0.92); }
+  html[data-theme="light"] .subagent-chip { background: rgba(6,182,212,0.12); color: #0e7490; }
+
+  /* === Theme: Windows XP Luna Classic === */
+  html[data-theme="xp"] {
+    --bg: #ece9d8;
+    --surface: #ece9d8;
+    --surface2: #f5f3e8;
+    --surface3: #e3dec8;
+    --border: #aca899;
+    --border-strong: #0054e3;
+    --text: #111827;
+    --text-soft: #2b3545;
+    --muted: #5a6270;
+    --accent: #0054e3;
+    --accent-soft: rgba(0,84,227,0.14);
+    --purple: #6b21a8;
+    --purple-soft: rgba(107,33,168,0.12);
+    --green: #3a9c3a;
+  }
+  html[data-theme="xp"] body {
+    font-family: "Tahoma", "Verdana", "Microsoft YaHei", "PingFang SC", sans-serif;
+    background: url('./themes/xp-bliss.jpg') center/cover no-repeat fixed;
+  }
+  html[data-theme="xp"] header {
+    background: linear-gradient(180deg, #0997ff 0%, #0053ee 12%, #0050ee 50%, #0066ff 88%, #003dd9 100%);
+    border-bottom: 2px solid #00309c;
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  html[data-theme="xp"] header .title { color: #fff; text-shadow: 1px 1px 1px rgba(0,0,0,0.65); }
+  html[data-theme="xp"] header .sub, html[data-theme="xp"] header #statusText { color: #dbeafe; text-shadow: 1px 1px 1px rgba(0,0,0,0.45); }
+  html[data-theme="xp"] header .ws-chip { background: rgba(255,255,255,0.2); border-color: rgba(255,255,255,0.45); color: #fff; }
+  html[data-theme="xp"] header .icon-btn {
+    background: linear-gradient(180deg, #5ca8ff 0%, #246ce6 55%, #1956c8 100%);
+    border: 1px solid #ffffff88; color: #fff; border-radius: 5px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.55), 0 1px 2px rgba(0,0,0,0.3);
+  }
+  html[data-theme="xp"] .composer-wrap {
+    background: linear-gradient(180deg, #f3f1e5 0%, #ece9d8 100%);
+    border-top: 2px solid #0054e3;
+    box-shadow: inset 0 1px 0 #fff;
+  }
+  html[data-theme="xp"] .composer-box {
+    background: #ffffff; border: 1px solid #7f9db9; border-radius: 6px;
+    box-shadow: inset 1px 1px 2px rgba(0,0,0,0.12);
+  }
+  html[data-theme="xp"] #input, html[data-theme="xp"] .field-input, html[data-theme="xp"] #searchInput { color: #111; }
+  html[data-theme="xp"] #sendBtn, html[data-theme="xp"] .primary-btn {
+    background: linear-gradient(180deg, #67ca67 0%, #3da63d 48%, #2e8b2e 100%) !important;
+    border: 1px solid #1e6b1e !important; color: #fff !important;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.55), 0 1px 3px rgba(0,0,0,0.25);
+    border-radius: 6px;
+  }
+  html[data-theme="xp"] .ctrl-pill, html[data-theme="xp"] .secondary-btn {
+    background: linear-gradient(180deg, #ffffff 0%, #ece9d8 100%);
+    border: 1px solid #7f9db9; color: #111; border-radius: 5px;
+  }
+  html[data-theme="xp"] .msg-assistant {
+    background: rgba(255,255,255,0.94); border: 1px solid #7f9db9; border-radius: 6px;
+    color: #111; box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+  }
+  html[data-theme="xp"] .msg-user {
+    background: linear-gradient(180deg, #2b79eb 0%, #1554c5 100%);
+    border: 1px solid #0b3a91; border-radius: 6px; color: #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.22);
+  }
+  html[data-theme="xp"] .msg-assistant pre, html[data-theme="xp"] #viewerBody .doc-code { background: #f8f7f0; color: #111; border-color: #aca899; }
+  html[data-theme="xp"] .msg-assistant code { background: #ece9d8; color: #003dd9; }
+  html[data-theme="xp"] .msg-assistant pre code { background: transparent; color: #111; }
+  html[data-theme="xp"] details.thinking-card, html[data-theme="xp"] details.tool-card, html[data-theme="xp"] details.activity-group {
+    background: rgba(236,233,216,0.95); border: 1px solid #7f9db9; border-radius: 5px; color: #111;
+  }
+  html[data-theme="xp"] #drawer, html[data-theme="xp"] .sheet {
+    background: #ece9d8; border-color: #0054e3; color: #111;
+  }
+  html[data-theme="xp"] .drawer-head, html[data-theme="xp"] .sheet-head {
+    background: linear-gradient(180deg, #0997ff 0%, #0053ee 15%, #0046d5 100%);
+    color: #fff; border-bottom: 2px solid #00309c;
+  }
+  html[data-theme="xp"] .drawer-head .icon-btn, html[data-theme="xp"] .sheet-head .icon-btn {
+    background: linear-gradient(180deg, #ff7a6b 0%, #e03e2d 55%, #c22819 100%);
+    border: 1px solid #fff; color: #fff; border-radius: 4px;
+  }
+  html[data-theme="xp"] .u-card, html[data-theme="xp"] .u-stat, html[data-theme="xp"] .proj-opt, html[data-theme="xp"] .dir-browser {
+    background: #ffffff; border-color: #aca899; color: #111;
+  }
+  html[data-theme="xp"] .u-hero-val, html[data-theme="xp"] .u-val { color: #003dd9; }
+  html[data-theme="xp"] .subagent-chip { background: #dff0ff; border-color: #0054e3; color: #003dd9; }
+  html[data-theme="xp"] .empty {
+    background: rgba(236,233,216,0.92); color: #111; border: 1px solid #7f9db9; border-radius: 8px; padding: 14px 18px;
+  }
+
+  /* === Theme: Doraemon Pocket Cartoon === */
+  html[data-theme="doraemon"] {
+    --bg: #e0f4ff;
+    --surface: #ffffff;
+    --surface2: #f0f9ff;
+    --surface3: #dbeafe;
+    --border: #93c5fd;
+    --border-strong: #0096e6;
+    --text: #16243d;
+    --text-soft: #2c4368;
+    --muted: #5a7496;
+    --accent: #0096e6;
+    --accent-soft: rgba(0,150,230,0.16);
+    --purple: #e60012;
+    --purple-soft: rgba(230,0,18,0.12);
+    --green: #16a34a;
+    --amber: #f5b800;
+  }
+  html[data-theme="doraemon"] body {
+    background: url('./themes/doraemon-sky.jpg') center/cover no-repeat fixed;
+  }
+  html[data-theme="doraemon"] header {
+    background: linear-gradient(180deg, #20b8ff 0%, #0096e6 100%);
+    border-bottom: 4px solid #e60012;
+    color: #fff;
+    box-shadow: 0 3px 12px rgba(0,150,230,0.28);
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  html[data-theme="doraemon"] header .title { color: #fff; text-shadow: 0 1px 2px rgba(0,70,130,0.35); }
+  html[data-theme="doraemon"] header .sub, html[data-theme="doraemon"] header #statusText { color: #e0f7ff; }
+  html[data-theme="doraemon"] header .ws-chip { background: #ffe24d; border: 1.5px solid #16243d; color: #16243d; font-weight: 700; }
+  html[data-theme="doraemon"] header .icon-btn {
+    background: #ffffff; border: 2px solid #16243d; color: #0082c8; border-radius: 12px;
+    box-shadow: 0 2px 0 #16243d;
+  }
+  html[data-theme="doraemon"] .composer-wrap {
+    background: rgba(255,255,255,0.95); border-top: 2px solid #93c5fd;
+  }
+  html[data-theme="doraemon"] .composer-box {
+    background: #f8fcff; border: 2px solid #0096e6; border-radius: 20px;
+  }
+  html[data-theme="doraemon"] #input, html[data-theme="doraemon"] .field-input, html[data-theme="doraemon"] #searchInput { color: #16243d; }
+  html[data-theme="doraemon"] #sendBtn, html[data-theme="doraemon"] .primary-btn {
+    background: linear-gradient(180deg, #ffe552 0%, #f5b800 100%) !important;
+    border: 2px solid #16243d !important; color: #16243d !important;
+    box-shadow: 0 2px 0 #16243d; font-weight: 700;
+  }
+  html[data-theme="doraemon"] .ctrl-pill, html[data-theme="doraemon"] .secondary-btn {
+    background: #ffffff; border: 1.5px solid #7dd3fc; color: #16243d; border-radius: 999px;
+  }
+  html[data-theme="doraemon"] .msg-assistant {
+    background: rgba(255,255,255,0.95); border: 2px solid #7dd3fc; border-radius: 20px;
+    color: #16243d; box-shadow: 0 4px 12px rgba(0,150,230,0.14);
+  }
+  html[data-theme="doraemon"] .msg-user {
+    background: linear-gradient(135deg, #0ea5e9, #0088d6);
+    border: 2px solid #16243d; border-radius: 20px; color: #fff;
+    box-shadow: 0 3px 0 rgba(22,36,61,0.22);
+  }
+  html[data-theme="doraemon"] .msg-assistant pre, html[data-theme="doraemon"] #viewerBody .doc-code { background: #f0f9ff; color: #16243d; border-color: #93c5fd; }
+  html[data-theme="doraemon"] .msg-assistant code { background: #e0f2fe; color: #0369a1; }
+  html[data-theme="doraemon"] .msg-assistant pre code { background: transparent; color: #16243d; }
+  html[data-theme="doraemon"] details.thinking-card, html[data-theme="doraemon"] details.tool-card, html[data-theme="doraemon"] details.activity-group {
+    background: rgba(255,255,255,0.94); border: 1.5px solid #93c5fd; border-radius: 16px; color: #16243d;
+  }
+  html[data-theme="doraemon"] #drawer, html[data-theme="doraemon"] .sheet {
+    background: #ffffff; border-color: #0096e6; color: #16243d;
+  }
+  html[data-theme="doraemon"] .drawer-head, html[data-theme="doraemon"] .sheet-head {
+    background: linear-gradient(180deg, #20b8ff 0%, #0096e6 100%);
+    color: #fff; border-bottom: 3px solid #e60012;
+  }
+  html[data-theme="doraemon"] .drawer-head .icon-btn, html[data-theme="doraemon"] .sheet-head .icon-btn {
+    background: #ffe552; border: 1.5px solid #16243d; color: #16243d;
+  }
+  html[data-theme="doraemon"] .u-card, html[data-theme="doraemon"] .u-stat, html[data-theme="doraemon"] .proj-opt, html[data-theme="doraemon"] .dir-browser {
+    background: #f8fcff; border-color: #93c5fd; color: #16243d;
+  }
+  html[data-theme="doraemon"] .u-hero-val, html[data-theme="doraemon"] .u-val { color: #0082c8; }
+  html[data-theme="doraemon"] .subagent-chip { background: #fef3c7; border-color: #f5b800; color: #92400e; }
+  html[data-theme="doraemon"] .empty {
+    background: rgba(255,255,255,0.9); color: #16243d; border: 2px solid #7dd3fc; border-radius: 18px; padding: 14px 18px;
+  }
 </style>
 </head>
 <body>
@@ -587,6 +834,7 @@
         <button class="ctrl-pill model" id="modelBtn" type="button"></button>
         <button class="ctrl-pill perm" id="permBtn" type="button"></button>
         <button class="ctrl-pill usage" id="usageBtn" type="button"></button>
+        <button class="ctrl-pill" id="themeBtn" type="button"></button>
       </div>
     </div>
   </div>
@@ -704,6 +952,16 @@
           <button type="button" class="primary-btn" id="createSessionBtn">创建并进入</button>
         </div>
       </div>
+    </div>
+  </section>
+
+  <div id="swipePill"></div>
+  <div id="themeBackdrop" class="backdrop"></div>
+  <section id="themeSheet" class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><span>皮肤主题</span><button class="icon-btn" id="closeThemeSheet" style="height:34px;font-size:13px" type="button">关闭</button></div>
+    <div class="sheet-scroll">
+      <div id="themeGrid" class="theme-grid"></div>
     </div>
   </section>
 
@@ -2154,11 +2412,188 @@ document.getElementById('testNotifyBtn').onclick = async () => {
   } catch (err) { showToast(err.message || '测试失败'); }
 };
 
-/* Init default pills & icons */
+/* === Multi-Theme Skin Switcher === */
+const THEMES = [
+  {
+    id: 'dark', name: '深空暗黑', desc: '默认沉浸暗色玻璃',
+    bg: '#080a0f', bar: '#181e2b', b1: '#181e2b', b2: '#3b82f6'
+  },
+  {
+    id: 'oled', name: '纯黑 OLED', desc: '极致纯黑护眼省电',
+    bg: '#000000', bar: '#11141a', b1: '#141820', b2: '#3b82f6'
+  },
+  {
+    id: 'light', name: '纯净日间', desc: '明亮清爽白天模式',
+    bg: '#f3f6fb', bar: '#ffffff', b1: '#ffffff', b2: '#2563eb'
+  },
+  {
+    id: 'xp', name: 'Windows XP 经典', desc: '蓝天绿丘 + Luna 蓝栏',
+    img: './themes/xp-bliss.jpg', bar: 'linear-gradient(180deg,#0997ff,#0046d5)', b1: 'rgba(255,255,255,0.92)', b2: '#246ce6'
+  },
+  {
+    id: 'doraemon', name: '哆啦A梦口袋', desc: '卡通蓝天红项圈金铃铛',
+    img: './themes/doraemon-sky.jpg', bar: 'linear-gradient(180deg,#20b8ff,#0096e6)', b1: 'rgba(255,255,255,0.94)', b2: '#ffe552'
+  }
+];
+
+const themeBtn = document.getElementById('themeBtn');
+const themeSheet = document.getElementById('themeSheet');
+const themeBackdrop = document.getElementById('themeBackdrop');
+const themeGridEl = document.getElementById('themeGrid');
+let currentTheme = localStorage.getItem('agy_pocket_theme') || 'dark';
+if (!THEMES.some(t => t.id === currentTheme)) currentTheme = 'dark';
+
+function applyTheme(id, silent = false) {
+  currentTheme = THEMES.some(t => t.id === id) ? id : 'dark';
+  if (currentTheme === 'dark') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', currentTheme);
+  localStorage.setItem('agy_pocket_theme', currentTheme);
+  const t = THEMES.find(x => x.id === currentTheme);
+  setPillHtml(themeBtn, 'palette', t ? t.name.replace(/\s.*/, '') : '皮肤', false);
+  renderThemeGrid();
+  if (!silent && t) showToast('已切换皮肤：' + t.name);
+}
+
+function renderThemeGrid() {
+  themeGridEl.innerHTML = THEMES.map(t => `
+    <button type="button" class="theme-card ${t.id === currentTheme ? 'active' : ''}" data-tid="${t.id}">
+      <div class="theme-preview" style="${t.img ? `background:url('${t.img}') center/cover no-repeat` : `background:${t.bg}`}">
+        <div class="theme-preview-bar" style="background:${t.bar}"></div>
+        <div class="theme-preview-bubbles">
+          <div class="theme-preview-b1" style="background:${t.b1}"></div>
+          <div class="theme-preview-b2" style="background:${t.b2}"></div>
+        </div>
+      </div>
+      <div class="theme-name">
+        <span>${escapeHtml(t.name)}</span>
+        ${t.id === currentTheme ? '<span class="ic" style="color:var(--accent)"><i data-lucide="check-circle-2"></i></span>' : ''}
+      </div>
+      <div class="theme-desc">${escapeHtml(t.desc)}</div>
+    </button>
+  `).join('');
+  themeGridEl.querySelectorAll('.theme-card').forEach(btn => {
+    btn.onclick = () => {
+      applyTheme(btn.dataset.tid, false);
+      closeThemeSheet();
+    };
+  });
+  hydrateIcons();
+}
+
+function openThemeSheet() { renderThemeGrid(); themeSheet.classList.add('open'); themeBackdrop.classList.add('open'); }
+function closeThemeSheet() { themeSheet.classList.remove('open'); themeBackdrop.classList.remove('open'); }
+themeBtn.onclick = openThemeSheet;
+document.getElementById('closeThemeSheet').onclick = closeThemeSheet;
+themeBackdrop.onclick = closeThemeSheet;
+
+/* === Feature #17: Swipe Left/Right to Switch Active Sessions === */
+const swipePill = document.getElementById('swipePill');
+const stageWrapEl = document.getElementById('stageWrap');
+
+function getSwipeCandidates() {
+  const running = sessions.filter(s => s.running);
+  if (running.length >= 2) return { list: running, mode: '执行中' };
+  return { list: sessions, mode: '会话' };
+}
+
+function switchSessionByOffset(delta) {
+  const { list, mode } = getSwipeCandidates();
+  if (list.length < 2) {
+    showToast('当前没有其他可切换的会话');
+    return;
+  }
+  let idx = list.findIndex(s => s.id === currentId);
+  if (idx < 0) idx = delta > 0 ? -1 : 0;
+  const nextIdx = (idx + delta + list.length) % list.length;
+  const next = list[nextIdx];
+  if (!next || next.id === currentId) return;
+  currentId = next.id;
+  localStorage.setItem('agy_last_session', currentId);
+  lastRenderedHash = '';
+  openCardKeys.clear();
+  updateHeader();
+  renderSessionList();
+  fetchMessages(true);
+  fetchDocs();
+  fetchGit();
+  showToast(`已切换${mode} (${nextIdx + 1}/${list.length})：${next.title.slice(0, 18)}`);
+}
+
+let swipeStartX = 0, swipeStartY = 0, swipeTracking = false;
+function hasOpenOverlay() {
+  return Boolean(document.querySelector('#drawer.open, .sheet.open, #docViewer.open'));
+}
+function isInsideHorizontalScroll(el) {
+  let cur = el;
+  while (cur && cur !== stageWrapEl) {
+    const tag = (cur.tagName || '').toLowerCase();
+    if (tag === 'pre' || tag === 'code' || tag === 'table' || tag === 'textarea' || tag === 'input') return true;
+    if (cur.scrollWidth > cur.clientWidth + 8 && getComputedStyle(cur).overflowX !== 'hidden') return true;
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+stageWrapEl.addEventListener('touchstart', e => {
+  if (e.touches.length !== 1 || hasOpenOverlay() || isInsideHorizontalScroll(e.target)) {
+    swipeTracking = false;
+    return;
+  }
+  swipeStartX = e.touches[0].clientX;
+  swipeStartY = e.touches[0].clientY;
+  swipeTracking = true;
+}, { passive: true });
+
+stageWrapEl.addEventListener('touchmove', e => {
+  if (!swipeTracking || e.touches.length !== 1) return;
+  const dx = e.touches[0].clientX - swipeStartX;
+  const dy = e.touches[0].clientY - swipeStartY;
+  if (Math.abs(dy) > Math.abs(dx) * 0.9 && Math.abs(dy) > 18) {
+    swipeTracking = false;
+    swipePill.classList.remove('show');
+    return;
+  }
+  if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+    const { list, mode } = getSwipeCandidates();
+    if (list.length >= 2) {
+      const delta = dx < 0 ? 1 : -1;
+      let idx = list.findIndex(s => s.id === currentId);
+      if (idx < 0) idx = delta > 0 ? -1 : 0;
+      const target = list[(idx + delta + list.length) % list.length];
+      swipePill.textContent = (delta > 0 ? `下一个${mode} → ` : `← 上一个${mode} `) + (target?.title || '').slice(0, 16);
+      swipePill.classList.add('show');
+    }
+  } else {
+    swipePill.classList.remove('show');
+  }
+}, { passive: true });
+
+stageWrapEl.addEventListener('touchend', e => {
+  swipePill.classList.remove('show');
+  if (!swipeTracking) return;
+  swipeTracking = false;
+  const t = e.changedTouches?.[0];
+  if (!t) return;
+  const dx = t.clientX - swipeStartX;
+  const dy = t.clientY - swipeStartY;
+  if (Math.abs(dx) >= 68 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+    switchSessionByOffset(dx < 0 ? 1 : -1);
+  }
+}, { passive: true });
+
+document.addEventListener('keydown', e => {
+  if (e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !hasOpenOverlay()) {
+    e.preventDefault();
+    switchSessionByOffset(e.key === 'ArrowRight' ? 1 : -1);
+  }
+});
+
+/* Init default pills, theme & icons */
 setPillHtml(imgBtn, 'image-plus', '传图', false);
 setPillHtml(modelBtn, 'sparkles', '模型', true);
 setPillHtml(permBtn, 'shield', '权限', true);
 setPillHtml(usageBtn, 'bar-chart-3', '额度', false);
+applyTheme(currentTheme, true);
 syncSendButton();
 hydrateIcons();
 
