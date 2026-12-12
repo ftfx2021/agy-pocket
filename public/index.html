@@ -367,59 +367,81 @@
   }
 
   /* Modern Floating Composer Dock */
-  @property --glow-angle {
-    syntax: '<angle>';
-    initial-value: 0deg;
-    inherits: true;
-  }
-  @keyframes agyGlowSpin {
-    from { --glow-angle: 0deg; }
-    to { --glow-angle: 360deg; }
+  @keyframes agySpin {
+    from { transform: translate(-50%, -50%) rotate(0deg); }
+    to { transform: translate(-50%, -50%) rotate(360deg); }
   }
   :root {
-    --composer-bg: #11151e;
-    --glow-opacity: 0.42;
-    --glow-gradient: conic-gradient(from var(--glow-angle), #3b82f6, #8b5cf6, #ec4899, #22d3ee, #3b82f6);
+    --composer-bg: #0f1420;
+    --composer-radius: 22px;
+    --glow-opacity: 0.72;
+    --glow-conic: conic-gradient(from 0deg, #3b82f6, #8b5cf6, #f472b6, #e0f2fe, #22d3ee, #3b82f6);
   }
   .dock {
     position: relative; z-index: 5; isolation: isolate;
-    padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
-    background: linear-gradient(180deg, rgba(8,10,15,0), rgba(8,10,15,0.72) 28%, rgba(8,10,15,0.92));
+    padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+    background: linear-gradient(180deg, rgba(8,10,15,0), rgba(8,10,15,0.68) 32%, rgba(8,10,15,0.9));
     flex-shrink: 0;
   }
-  .quick-row { display: flex; gap: 6px; padding: 0 2px 7px; overflow-x: auto; scrollbar-width: none; }
+  .quick-row { display: flex; gap: 6px; padding: 0 2px 9px; overflow-x: auto; scrollbar-width: none; position: relative; z-index: 3; }
   .quick-row::-webkit-scrollbar { display: none; }
   .q-chip {
     flex-shrink: 0; background: var(--surface); border: 1px solid var(--border);
     color: var(--text-soft); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; cursor: pointer;
   }
-  .composer-card {
+  .composer-glow-wrap {
     position: relative;
-    border: 2px solid transparent;
-    background:
-      linear-gradient(var(--composer-bg), var(--composer-bg)) padding-box,
-      var(--glow-gradient) border-box;
-    border-radius: 20px; padding: 8px 10px 8px 12px;
-    box-shadow: 0 8px 26px rgba(0,0,0,0.32);
-    display: flex; flex-direction: column; gap: 6px;
-    animation: agyGlowSpin 6s linear infinite;
+    border-radius: var(--composer-radius);
+    padding: 2.5px;
   }
-  .composer-card::after {
+  .composer-aura,
+  .composer-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .composer-aura {
+    inset: -5px;
+    filter: blur(15px);
+    opacity: var(--glow-opacity);
+    z-index: 0;
+    transition: opacity .25s ease, filter .25s ease;
+  }
+  .composer-ring {
+    z-index: 1;
+  }
+  .composer-aura::before,
+  .composer-ring::before {
     content: "";
     position: absolute;
-    inset: -3px;
-    border-radius: inherit;
-    background: var(--glow-gradient);
-    filter: blur(13px);
-    opacity: var(--glow-opacity);
-    z-index: -1;
-    pointer-events: none;
-    transition: opacity .25s ease;
+    top: 50%;
+    left: 50%;
+    width: 220%;
+    aspect-ratio: 1;
+    background: var(--glow-conic);
+    animation: agySpin 3.6s linear infinite;
+    will-change: transform;
   }
-  .composer-card:focus-within,
-  .composer-card.is-running {
-    animation-duration: 2.4s;
-    --glow-opacity: 0.68;
+  .composer-glow-wrap:focus-within .composer-aura,
+  .composer-glow-wrap.is-running .composer-aura {
+    opacity: 0.95;
+    filter: blur(18px);
+  }
+  .composer-glow-wrap:focus-within .composer-aura::before,
+  .composer-glow-wrap:focus-within .composer-ring::before,
+  .composer-glow-wrap.is-running .composer-aura::before,
+  .composer-glow-wrap.is-running .composer-ring::before {
+    animation-duration: 1.7s;
+  }
+  .composer-card {
+    position: relative;
+    z-index: 2;
+    background: var(--composer-bg);
+    border-radius: calc(var(--composer-radius) - 2.5px);
+    padding: 8px 10px 8px 12px;
+    display: flex; flex-direction: column; gap: 6px;
   }
   .composer-top { display: flex; align-items: flex-end; gap: 8px; }
   #input {
@@ -619,9 +641,9 @@
     --surface3: #1b202b;
     --border: rgba(148,163,184,0.16);
     --border-strong: rgba(148,163,184,0.28);
-    --composer-bg: #0a0c10;
-    --glow-gradient: conic-gradient(from var(--glow-angle), #06b6d4, #3b82f6, #6366f1, #22d3ee, #06b6d4);
-    --glow-opacity: 0.45;
+    --composer-bg: #080a0f;
+    --glow-conic: conic-gradient(from 0deg, #06b6d4, #3b82f6, #818cf8, #e0f2fe, #22d3ee, #06b6d4);
+    --glow-opacity: 0.78;
   }
   html[data-theme="oled"] .dock { background: linear-gradient(180deg, rgba(0,0,0,0), rgba(0,0,0,0.92) 28%); }
   html[data-theme="oled"] header { background: rgba(0,0,0,0.92); }
@@ -677,8 +699,8 @@
     --purple: #7c3aed;
     --purple-soft: rgba(124,58,237,0.12);
     --composer-bg: #ffffff;
-    --glow-gradient: conic-gradient(from var(--glow-angle), #3b82f6, #818cf8, #38bdf8, #a78bfa, #3b82f6);
-    --glow-opacity: 0.28;
+    --glow-conic: conic-gradient(from 0deg, #2563eb, #7c3aed, #ec4899, #38bdf8, #2563eb);
+    --glow-opacity: 0.48;
   }
   html[data-theme="light"] .dock { background: linear-gradient(180deg, rgba(243,246,251,0), rgba(243,246,251,0.92) 28%); }
   html[data-theme="light"] header { background: rgba(255,255,255,0.9); }
@@ -711,11 +733,11 @@
     --purple-soft: rgba(107,33,168,0.12);
     --green: #3a9c3a;
     --composer-bg: #f7f5eb;
-    --glow-gradient: conic-gradient(from var(--glow-angle), #0997ff, #0053ee, #4dc74d, #ffd54f, #0997ff);
-    --glow-opacity: 0.42;
+    --composer-radius: 12px;
+    --glow-conic: conic-gradient(from 0deg, #0078ff, #0046d5, #47c947, #ffe047, #66d9ff, #0078ff);
+    --glow-opacity: 0.65;
   }
   html[data-theme="xp"] .dock { background: linear-gradient(180deg, rgba(236,233,216,0), rgba(236,233,216,0.88) 32%); }
-  html[data-theme="xp"] .composer-card { border-radius: 10px; }
   html[data-theme="xp"] body {
     font-family: "Tahoma", "Verdana", "Microsoft YaHei", "PingFang SC", sans-serif;
     background: url('./themes/xp-bliss.jpg') center/cover no-repeat fixed;
@@ -808,11 +830,11 @@
     --green: #16a34a;
     --amber: #f5b800;
     --composer-bg: #ffffff;
-    --glow-gradient: conic-gradient(from var(--glow-angle), #00a2ff, #ffe552, #ff2a3c, #38bdf8, #00a2ff);
-    --glow-opacity: 0.44;
+    --composer-radius: 24px;
+    --glow-conic: conic-gradient(from 0deg, #0096ff, #38bdf8, #ffe552, #ff2a3c, #00c4ff, #0096ff);
+    --glow-opacity: 0.68;
   }
   html[data-theme="doraemon"] .dock { background: linear-gradient(180deg, rgba(224,244,255,0), rgba(224,244,255,0.82) 32%); }
-  html[data-theme="doraemon"] .composer-card { border-radius: 22px; }
   html[data-theme="doraemon"] body {
     background: url('./themes/doraemon-sky.jpg') center/cover no-repeat fixed;
   }
@@ -934,19 +956,23 @@
       <button class="q-chip" data-text="/compact">/compact</button>
       <button class="q-chip" data-text="/grill-me ">/grill-me</button>
     </div>
-    <div class="composer-card">
-      <div id="attachStrip"></div>
-      <div class="composer-top">
-        <textarea id="input" rows="1" placeholder="发消息给当前会话（执行中自动排队）..."></textarea>
-        <button id="sendBtn" type="button" aria-label="发送"></button>
-      </div>
-      <div class="composer-bar">
-        <input type="file" id="imgInput" accept="image/*" multiple style="display:none" />
-        <button class="ctrl-pill" id="imgBtn" type="button"></button>
-        <button class="ctrl-pill model" id="modelBtn" type="button"></button>
-        <button class="ctrl-pill perm" id="permBtn" type="button"></button>
-        <button class="ctrl-pill usage" id="usageBtn" type="button"></button>
-        <button class="ctrl-pill" id="themeBtn" type="button"></button>
+    <div class="composer-glow-wrap" id="composerGlowWrap">
+      <div class="composer-aura"></div>
+      <div class="composer-ring"></div>
+      <div class="composer-card">
+        <div id="attachStrip"></div>
+        <div class="composer-top">
+          <textarea id="input" rows="1" placeholder="发消息给当前会话（执行中自动排队）..."></textarea>
+          <button id="sendBtn" type="button" aria-label="发送"></button>
+        </div>
+        <div class="composer-bar">
+          <input type="file" id="imgInput" accept="image/*" multiple style="display:none" />
+          <button class="ctrl-pill" id="imgBtn" type="button"></button>
+          <button class="ctrl-pill model" id="modelBtn" type="button"></button>
+          <button class="ctrl-pill perm" id="permBtn" type="button"></button>
+          <button class="ctrl-pill usage" id="usageBtn" type="button"></button>
+          <button class="ctrl-pill" id="themeBtn" type="button"></button>
+        </div>
       </div>
     </div>
   </div>
@@ -1271,8 +1297,8 @@ function setPillHtml(el, iconName, text, chevron = false) {
 }
 
 function syncSendButton() {
-  const composerCardEl = document.querySelector('.composer-card');
-  if (composerCardEl) composerCardEl.classList.toggle('is-running', Boolean(currentRunning));
+  const composerGlowEl = document.getElementById('composerGlowWrap');
+  if (composerGlowEl) composerGlowEl.classList.toggle('is-running', Boolean(currentRunning));
   const hasText = inputEl.value.trim().length > 0 || pendingAttachments.length > 0;
   sendBtn.classList.remove('stop-mode', 'queue-mode');
   if (desktopOnline && currentRunning && !hasText) {
