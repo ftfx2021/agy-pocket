@@ -1424,17 +1424,20 @@ function renderSessionItem(s) {
   const tag = s.id === activeDesktopId ? ' · 电脑当前' : '';
   const subCnt = (s.activeSubagents || []).length;
   const bgCnt = (s.activeBgTasks || []).length;
-  const stateBadge = subCnt > 0
-    ? `<span class="subagent-chip">${ic('bot')}<span>${subCnt} 个子智能体</span></span>`
-    : (bgCnt > 0
-      ? `<span class="subagent-chip">${ic('terminal')}<span>${bgCnt} 个后台任务</span></span>`
-      : (s.running
-        ? '<span class="sess-state-tag">执行中</span>'
-        : '<span class="sess-state-tag idle">空闲</span>'));
+  const stateBadge = s.waitingForUser
+    ? '<span class="sess-state-tag" style="background:rgba(245,158,11,0.2);color:#f59e0b;border-color:rgba(245,158,11,0.5)">待确认</span>'
+    : (subCnt > 0
+      ? `<span class="subagent-chip">${ic('bot')}<span>${subCnt} 个子智能体</span></span>`
+      : (bgCnt > 0
+        ? `<span class="subagent-chip">${ic('terminal')}<span>${bgCnt} 个后台任务</span></span>`
+        : (s.running
+          ? '<span class="sess-state-tag">执行中</span>'
+          : '<span class="sess-state-tag idle">空闲</span>')));
+  const qBadge = s.queueCount > 0 ? `<span class="subagent-chip" style="border-color:rgba(59,130,246,0.45);color:#60a5fa">排队 ${s.queueCount}</span>` : '';
   return `<button class="sess-item ${isCur ? 'active' : ''}" data-id="${s.id}">
     <div class="sess-row"><span class="${dotCls}"></span><div class="sess-title">${escapeHtml(s.title)}</div></div>
     <div class="sess-meta">
-      <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap"><span class="ws-chip">${escapeHtml(s.workspace)}</span>${stateBadge}</div>
+      <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap"><span class="ws-chip">${escapeHtml(s.workspace)}</span>${stateBadge}${qBadge}</div>
       <span>${fmtTime(s.mtime)}${tag}</span>
     </div>
   </button>`;
@@ -2143,21 +2146,49 @@ async function fetchApprovals() {
       if (lastApprovalKey) { lastApprovalKey = ''; approvalCard.classList.remove('open'); }
       return;
     }
-    const key = (pending.id || '') + '|' + (pending.title || '') + '|' + pending.summary + '|' + (pending.actions || []).map(a => a.label).join(',');
+    const isOtherSess = Boolean(pending.sessionId && pending.sessionId !== currentId);
+    const key = (pending.id || '') + '|' + (pending.sessionId || '') + '|' + (isOtherSess ? '1' : '0') + '|' + (pending.title || '') + '|' + pending.summary + '|' + (pending.actions || []).map(a => a.label).join(',');
     if (key === lastApprovalKey) return;
     lastApprovalKey = key;
     const headSpan = approvalCard.querySelector('.appr-head span:last-child');
-    if (headSpan) headSpan.textContent = pending.title || (pending.type === 'question' ? '模型向你提问' : '模型请求确认审批');
+    if (headSpan) {
+      const baseTitle = pending.title || (pending.type === 'question' ? '模型向你提问' : '模型请求确认审批');
+      headSpan.textContent = isOtherSess && pending.sessionTitle ? `${baseTitle} · 来自「${pending.sessionTitle.slice(0, 14)}」` : baseTitle;
+    }
     approvalText.textContent = pending.summary;
+    const jumpBtnHtml = isOtherSess && pending.type !== 'cross-session-waiting'
+      ? `<button type="button" class="appr-btn" data-atype="jump-session" data-sid="${escapeHtml(pending.sessionId)}" style="background:rgba(59,130,246,0.18);border:1px solid rgba(59,130,246,0.5);color:var(--text)">跳去该会话</button>`
+      : '';
     const btnsHtml = (pending.actions || []).map((a, idx) =>
-      `<button type="button" class="appr-btn ${a.kind === 'deny' ? 'deny' : 'allow'}" data-id="${escapeHtml(pending.id || '')}" data-label="${escapeHtml(a.label)}" data-atype="${escapeHtml(a.actionType || '')}" data-idx="${a.index ?? idx}" data-submit="${pending.hasSubmit ? '1' : '0'}">${escapeHtml(a.label)}</button>`
-    ).join('');
+      `<button type="button" class="appr-btn ${a.kind === 'deny' ? 'deny' : 'allow'}" data-id="${escapeHtml(pending.id || '')}" data-sid="${escapeHtml(pending.sessionId || '')}" data-label="${escapeHtml(a.label)}" data-atype="${escapeHtml(a.actionType || '')}" data-idx="${a.index ?? idx}" data-submit="${pending.hasSubmit ? '1' : '0'}">${escapeHtml(a.label)}</button>`
+    ).join('') + jumpBtnHtml;
     const customHtml = pending.allowCustom
       ? `<div style="display:flex;gap:6px;width:100%;margin-top:6px"><input type="text" id="apprCustomInput" class="field-input" style="flex:1;padding:8px 10px;font-size:13px" placeholder="或输入自定义回答..." /><button type="button" class="appr-btn allow" id="apprCustomSubmit" style="flex:0 0 auto;padding:8px 12px">发送</button></div>`
       : '';
     approvalActions.innerHTML = btnsHtml + customHtml;
     approvalActions.querySelectorAll('.appr-btn:not(#apprCustomSubmit)').forEach(btn => {
       btn.onclick = async () => {
+        if (btn.dataset.atype === 'jump-session') {
+          const sid = btn.dataset.sid || pending.sessionId;
+          if (sid) {
+            btn.disabled = true;
+            currentId = sid;
+            localStorage.setItem('agy_last_session', currentId);
+            lastRenderedHash = '';
+            lastApprovalKey = '';
+            openCardKeys.clear();
+            updateHeader();
+            renderSessionList();
+            if (typeof updateSessSwitchPill === 'function') updateSessSwitchPill();
+            fetch(`./api/sessions/${sid}/focus`, { method: 'POST' }).catch(() => {});
+            await fetchMessages(true);
+            fetchDocs();
+            fetchGit();
+            setTimeout(fetchApprovals, 900);
+            showToast('已切换到该会话');
+          }
+          return;
+        }
         btn.disabled = true;
         try {
           const r = await fetch('./api/approvals/action', {

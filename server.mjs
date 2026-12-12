@@ -275,12 +275,15 @@ async function listSessions() {
         const pid = c?.metadata?.projectId || '';
         const proj = projById.get(pid);
         const mainRunning = c?.state?.runState === 'RUN_STATE_RUNNING';
+        const waitingForUser = /WAITING/i.test(String(c?.state?.runState || ''));
         const activeBgTasks = hasTranscript ? detectActiveBackgroundTasks(id) : [];
         map.set(id, {
           id,
           title,
           mainRunning,
           running: mainRunning || activeBgTasks.length > 0,
+          waitingForUser,
+          queueCount: getSessionQueue(id).length,
           activeSubagents: [],
           activeBgTasks,
           workspace: proj && !proj.isOutside ? proj.name : '独立会话',
@@ -327,12 +330,15 @@ async function listSessions() {
           const wsUri = v?.workspaces?.[0]?.workspaceFolderAbsoluteUri || v?.trajectoryMetadata?.workspaceUris?.[0] || null;
           const wsAbsPath = parseWorkspacePath(wsUri);
           const mainRunning = v?.status === 'CASCADE_RUN_STATUS_RUNNING';
+          const waitingForUser = /WAITING/i.test(String(v?.status || ''));
           const activeBgTasks = hasTranscript ? detectActiveBackgroundTasks(id) : [];
 
           if (map.has(id)) {
             const existing = map.get(id);
             existing.mainRunning = existing.mainRunning || mainRunning;
             existing.running = existing.running || mainRunning || activeBgTasks.length > 0;
+            existing.waitingForUser = existing.waitingForUser || waitingForUser;
+            existing.queueCount = getSessionQueue(id).length;
             if (activeBgTasks.length > existing.activeBgTasks.length) existing.activeBgTasks = activeBgTasks;
             if (mtime > existing.mtime) existing.mtime = mtime;
             if (!existing.workspacePath && wsAbsPath) {
@@ -1270,17 +1276,60 @@ const SCAN_APPROVALS_EXPR = `(() => {
   return JSON.stringify({ ok: true, pending: null });
 })()`;
 
+app.post('/api/sessions/:id/focus', requireAuth, async (req, res) => {
+  const { id } = req.params;
+  if (!UUID_RE.test(id)) return res.status(400).json({ ok: false, error: 'Invalid session ID' });
+  const target = await getActiveDesktopTarget();
+  if (!target?.wsUrl) return res.status(503).json({ ok: false, error: '电脑端未在线' });
+  try {
+    if (target.conversationId !== id) {
+      await cdpCall(target.wsUrl, async send => {
+        await send('Page.navigate', { url: `${target.origin}/c/${id}` });
+      });
+    }
+    res.json({ ok: true, id });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 app.get('/api/approvals', requireAuth, async (req, res) => {
   const target = await getActiveDesktopTarget();
-  if (!target?.wsUrl) return res.json({ ok: true, pending: null });
+  const sessions = await listSessions().catch(() => []);
+  const byId = new Map(sessions.map(s => [s.id, s]));
+  const waitingOthers = sessions.filter(s => s.waitingForUser && s.id !== target?.conversationId);
+
+  if (!target?.wsUrl) {
+    return res.json({ ok: true, pending: null, waitingSessions: waitingOthers.map(s => ({ id: s.id, title: s.title })) });
+  }
   try {
     const raw = await cdpCall(target.wsUrl, async send => {
       const r = await send('Runtime.evaluate', { expression: SCAN_APPROVALS_EXPR, returnByValue: true });
       return r?.result?.value || '{"ok":true,"pending":null}';
     });
-    res.json(JSON.parse(raw));
+    const parsed = JSON.parse(raw);
+    if (parsed.pending) {
+      const curMeta = target.conversationId ? byId.get(target.conversationId) : null;
+      parsed.pending.sessionId = target.conversationId || '';
+      parsed.pending.sessionTitle = curMeta?.title || '';
+    } else if (waitingOthers.length > 0) {
+      const w = waitingOthers[0];
+      parsed.pending = {
+        id: `wait_${w.id}`,
+        type: 'cross-session-waiting',
+        title: '其他会话正在等你确认',
+        summary: `会话「${w.title}」正在等待你的审批或回答`,
+        sessionId: w.id,
+        sessionTitle: w.title,
+        allowCustom: false,
+        hasSubmit: false,
+        actions: [{ label: '切过去处理', kind: 'allow', actionType: 'jump-session', index: 0 }]
+      };
+    }
+    parsed.waitingSessions = waitingOthers.map(s => ({ id: s.id, title: s.title }));
+    res.json(parsed);
   } catch {
-    res.json({ ok: true, pending: null });
+    res.json({ ok: true, pending: null, waitingSessions: waitingOthers.map(s => ({ id: s.id, title: s.title })) });
   }
 });
 
