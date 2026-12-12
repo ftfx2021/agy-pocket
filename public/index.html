@@ -367,9 +367,24 @@
   }
 
   /* Modern Floating Composer Dock */
+  @property --glow-angle {
+    syntax: '<angle>';
+    initial-value: 0deg;
+    inherits: true;
+  }
+  @keyframes agyGlowSpin {
+    from { --glow-angle: 0deg; }
+    to { --glow-angle: 360deg; }
+  }
+  :root {
+    --composer-bg: #11151e;
+    --glow-opacity: 0.42;
+    --glow-gradient: conic-gradient(from var(--glow-angle), #3b82f6, #8b5cf6, #ec4899, #22d3ee, #3b82f6);
+  }
   .dock {
-    padding: 6px 10px calc(10px + env(safe-area-inset-bottom));
-    background: linear-gradient(180deg, rgba(8,10,15,0), var(--bg) 18%);
+    position: relative; z-index: 5; isolation: isolate;
+    padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
+    background: linear-gradient(180deg, rgba(8,10,15,0), rgba(8,10,15,0.72) 28%, rgba(8,10,15,0.92));
     flex-shrink: 0;
   }
   .quick-row { display: flex; gap: 6px; padding: 0 2px 7px; overflow-x: auto; scrollbar-width: none; }
@@ -379,10 +394,32 @@
     color: var(--text-soft); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; cursor: pointer;
   }
   .composer-card {
-    background: var(--surface); border: 1px solid var(--border-strong);
+    position: relative;
+    border: 2px solid transparent;
+    background:
+      linear-gradient(var(--composer-bg), var(--composer-bg)) padding-box,
+      var(--glow-gradient) border-box;
     border-radius: 20px; padding: 8px 10px 8px 12px;
-    box-shadow: 0 8px 26px rgba(0,0,0,0.35);
+    box-shadow: 0 8px 26px rgba(0,0,0,0.32);
     display: flex; flex-direction: column; gap: 6px;
+    animation: agyGlowSpin 6s linear infinite;
+  }
+  .composer-card::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: inherit;
+    background: var(--glow-gradient);
+    filter: blur(13px);
+    opacity: var(--glow-opacity);
+    z-index: -1;
+    pointer-events: none;
+    transition: opacity .25s ease;
+  }
+  .composer-card:focus-within,
+  .composer-card.is-running {
+    animation-duration: 2.4s;
+    --glow-opacity: 0.68;
   }
   .composer-top { display: flex; align-items: flex-end; gap: 8px; }
   #input {
@@ -582,7 +619,11 @@
     --surface3: #1b202b;
     --border: rgba(148,163,184,0.16);
     --border-strong: rgba(148,163,184,0.28);
+    --composer-bg: #0a0c10;
+    --glow-gradient: conic-gradient(from var(--glow-angle), #06b6d4, #3b82f6, #6366f1, #22d3ee, #06b6d4);
+    --glow-opacity: 0.45;
   }
+  html[data-theme="oled"] .dock { background: linear-gradient(180deg, rgba(0,0,0,0), rgba(0,0,0,0.92) 28%); }
   html[data-theme="oled"] header { background: rgba(0,0,0,0.92); }
   html[data-theme="oled"] .composer-wrap { background: rgba(0,0,0,0.96); }
 
@@ -635,7 +676,11 @@
     --accent-soft: rgba(37,99,235,0.12);
     --purple: #7c3aed;
     --purple-soft: rgba(124,58,237,0.12);
+    --composer-bg: #ffffff;
+    --glow-gradient: conic-gradient(from var(--glow-angle), #3b82f6, #818cf8, #38bdf8, #a78bfa, #3b82f6);
+    --glow-opacity: 0.28;
   }
+  html[data-theme="light"] .dock { background: linear-gradient(180deg, rgba(243,246,251,0), rgba(243,246,251,0.92) 28%); }
   html[data-theme="light"] header { background: rgba(255,255,255,0.9); }
   html[data-theme="light"] .composer-wrap { background: rgba(255,255,255,0.94); }
   html[data-theme="light"] .composer-box { background: #f8fafc; }
@@ -665,7 +710,12 @@
     --purple: #6b21a8;
     --purple-soft: rgba(107,33,168,0.12);
     --green: #3a9c3a;
+    --composer-bg: #f7f5eb;
+    --glow-gradient: conic-gradient(from var(--glow-angle), #0997ff, #0053ee, #4dc74d, #ffd54f, #0997ff);
+    --glow-opacity: 0.42;
   }
+  html[data-theme="xp"] .dock { background: linear-gradient(180deg, rgba(236,233,216,0), rgba(236,233,216,0.88) 32%); }
+  html[data-theme="xp"] .composer-card { border-radius: 10px; }
   html[data-theme="xp"] body {
     font-family: "Tahoma", "Verdana", "Microsoft YaHei", "PingFang SC", sans-serif;
     background: url('./themes/xp-bliss.jpg') center/cover no-repeat fixed;
@@ -757,7 +807,12 @@
     --purple-soft: rgba(230,0,18,0.12);
     --green: #16a34a;
     --amber: #f5b800;
+    --composer-bg: #ffffff;
+    --glow-gradient: conic-gradient(from var(--glow-angle), #00a2ff, #ffe552, #ff2a3c, #38bdf8, #00a2ff);
+    --glow-opacity: 0.44;
   }
+  html[data-theme="doraemon"] .dock { background: linear-gradient(180deg, rgba(224,244,255,0), rgba(224,244,255,0.82) 32%); }
+  html[data-theme="doraemon"] .composer-card { border-radius: 22px; }
   html[data-theme="doraemon"] body {
     background: url('./themes/doraemon-sky.jpg') center/cover no-repeat fixed;
   }
@@ -1216,6 +1271,8 @@ function setPillHtml(el, iconName, text, chevron = false) {
 }
 
 function syncSendButton() {
+  const composerCardEl = document.querySelector('.composer-card');
+  if (composerCardEl) composerCardEl.classList.toggle('is-running', Boolean(currentRunning));
   const hasText = inputEl.value.trim().length > 0 || pendingAttachments.length > 0;
   sendBtn.classList.remove('stop-mode', 'queue-mode');
   if (desktopOnline && currentRunning && !hasText) {
