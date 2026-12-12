@@ -252,6 +252,46 @@ async function listSessions() {
 
   let lsLoaded = false;
   if (csrf) {
+    // 1. Primary source: persistent interactive conversations from ConversationService/ListConversations
+    try {
+      const [convData, projectsList] = await Promise.all([
+        lsRpc('product.v1.ConversationService', 'ListConversations', { pageSize: 100, includeArchived: false }, 2500),
+        listProjectsInfo().catch(() => [])
+      ]);
+      const projById = new Map(projectsList.map(p => [p.id, p]));
+      const convs = convData?.conversations || [];
+      if (convs.length > 0) lsLoaded = true;
+      for (const c of convs) {
+        const id = c?.id;
+        if (!UUID_RE.test(id)) continue;
+        if (c?.metadata?.parentConversationId) {
+          hiddenIds.add(id);
+          continue;
+        }
+        const tPath = getTranscriptPath(id);
+        const hasTranscript = existsSync(tPath);
+        const mtime = Date.parse(c?.state?.updateTime || c?.metadata?.createTime || 0) || (hasTranscript ? statSync(tPath).mtimeMs : 0);
+        const title = (c?.annotations?.title || c?.state?.summary || '').trim() || (hasTranscript ? peekFirstUserMessage(id) : '') || `新会话 ${id.slice(0, 8)}`;
+        const pid = c?.metadata?.projectId || '';
+        const proj = projById.get(pid);
+        const mainRunning = c?.state?.runState === 'RUN_STATE_RUNNING';
+        const activeBgTasks = hasTranscript ? detectActiveBackgroundTasks(id) : [];
+        map.set(id, {
+          id,
+          title,
+          mainRunning,
+          running: mainRunning || activeBgTasks.length > 0,
+          activeSubagents: [],
+          activeBgTasks,
+          workspace: proj && !proj.isOutside ? proj.name : '独立会话',
+          workspacePath: proj?.path || null,
+          mtime,
+          hasTranscript
+        });
+      }
+    } catch {}
+
+    // 2. Live enrichment: active trajectories & running subagents from GetAllCascadeTrajectories
     try {
       const res = await fetch(`http://${lsAddr}/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories`, {
         method: 'POST',
@@ -267,6 +307,7 @@ async function listSessions() {
           if (!UUID_RE.test(id)) continue;
           if (isSubagentOrHidden(id, v)) {
             hiddenIds.add(id);
+            map.delete(id);
             if (v?.status === 'CASCADE_RUN_STATUS_RUNNING' && !v?.killed) {
               const meta = v?.trajectoryMetadata || {};
               const rootId = meta.rootConversationId || meta.parentConversationId || meta.sourceMetadata?.tool?.conversationId || '';
@@ -283,23 +324,36 @@ async function listSessions() {
           const tPath = getTranscriptPath(id);
           const hasTranscript = existsSync(tPath);
           const mtime = Date.parse(v?.lastModifiedTime || 0) || (hasTranscript ? statSync(tPath).mtimeMs : 0);
-          const title = (v?.annotations?.title || v?.summary || '').trim() || peekFirstUserMessage(id) || `会话 ${id.slice(0, 8)}`;
           const wsUri = v?.workspaces?.[0]?.workspaceFolderAbsoluteUri || v?.trajectoryMetadata?.workspaceUris?.[0] || null;
+          const wsAbsPath = parseWorkspacePath(wsUri);
           const mainRunning = v?.status === 'CASCADE_RUN_STATUS_RUNNING';
           const activeBgTasks = hasTranscript ? detectActiveBackgroundTasks(id) : [];
-          const wsAbsPath = parseWorkspacePath(wsUri);
-          map.set(id, {
-            id,
-            title,
-            mainRunning,
-            running: mainRunning || activeBgTasks.length > 0,
-            activeSubagents: [],
-            activeBgTasks,
-            workspace: parseWorkspaceName(wsUri),
-            workspacePath: wsAbsPath,
-            mtime,
-            hasTranscript
-          });
+
+          if (map.has(id)) {
+            const existing = map.get(id);
+            existing.mainRunning = existing.mainRunning || mainRunning;
+            existing.running = existing.running || mainRunning || activeBgTasks.length > 0;
+            if (activeBgTasks.length > existing.activeBgTasks.length) existing.activeBgTasks = activeBgTasks;
+            if (mtime > existing.mtime) existing.mtime = mtime;
+            if (!existing.workspacePath && wsAbsPath) {
+              existing.workspacePath = wsAbsPath;
+              existing.workspace = parseWorkspaceName(wsUri);
+            }
+          } else {
+            const title = (v?.annotations?.title || v?.summary || '').trim() || peekFirstUserMessage(id) || `会话 ${id.slice(0, 8)}`;
+            map.set(id, {
+              id,
+              title,
+              mainRunning,
+              running: mainRunning || activeBgTasks.length > 0,
+              activeSubagents: [],
+              activeBgTasks,
+              workspace: parseWorkspaceName(wsUri),
+              workspacePath: wsAbsPath,
+              mtime,
+              hasTranscript
+            });
+          }
         }
         for (const [rootId, subs] of subagentsByRoot.entries()) {
           const parent = map.get(rootId);
@@ -325,6 +379,7 @@ async function listSessions() {
           mainRunning: false,
           running: false,
           activeSubagents: [],
+          activeBgTasks: [],
           workspace: '独立会话',
           mtime: st.mtimeMs,
           hasTranscript: true
@@ -338,9 +393,8 @@ async function listSessions() {
   }
 
   return Array.from(map.values())
-    .filter(s => s.hasTranscript)
     .sort((a, b) => (Number(b.running) - Number(a.running)) || (b.mtime - a.mtime))
-    .slice(0, 40);
+    .slice(0, 60);
 }
 
 function parseToolArgs(rawArgs) {
