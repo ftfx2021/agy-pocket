@@ -1123,7 +1123,7 @@ app.post('/api/permissions/select', requireAuth, async (req, res) => {
       const pickRes = await send('Runtime.evaluate', {
         expression: `((want) => {
           const patterns = {
-            Ask: /^(ask|safe|review|always\\s*ask|询问|安全|每次询问)/i,
+            Ask: /^(request\\s*review|default|ask|safe|review|always\\s*ask|请求审核|默认|询问|安全|每次询问)/i,
             Auto: /^(auto|agent\\s*decides|自动|智能)/i,
             Turbo: /^(turbo|极速|全自动)/i
           };
