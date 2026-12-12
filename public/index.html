@@ -268,6 +268,43 @@
     color: var(--text-soft); font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: center;
   }
   .tier-pill.active { border-color: var(--accent); background: rgba(59,130,246,0.18); color: #fff; }
+  .dir-browser { margin-top: 8px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg); padding: 10px; }
+  .dir-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .dir-chip {
+    padding: 4px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface2);
+    color: var(--text-soft); font-size: 11.5px; cursor: pointer;
+  }
+  .dir-chip.active { border-color: var(--accent); color: #fff; background: rgba(59,130,246,0.2); }
+  .dir-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .dir-cur {
+    flex: 1; min-width: 0; font-size: 11.5px; color: var(--text-soft);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background: var(--surface2); padding: 6px 8px; border-radius: 8px;
+  }
+  .dir-list { display: flex; flex-direction: column; gap: 4px; max-height: 185px; overflow-y: auto; }
+  .dir-item {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid transparent; background: var(--surface); color: var(--text);
+    cursor: pointer; text-align: left; width: 100%; font-size: 13px;
+  }
+  .dir-item:active { background: var(--surface2); }
+  .dir-git {
+    margin-left: auto; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px;
+    background: rgba(34,197,94,0.15); color: #86efac; border: 1px solid rgba(34,197,94,0.3);
+  }
+  .new-model-list {
+    display: none; flex-direction: column; gap: 4px; max-height: 210px; overflow-y: auto;
+    margin-top: 6px; padding: 6px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg);
+  }
+  .new-model-list.open { display: flex; }
+  .new-model-group { font-size: 10.5px; font-weight: 700; color: var(--muted); padding: 6px 6px 2px; text-transform: uppercase; letter-spacing: .04em; }
+  .new-model-opt {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 10px; border-radius: 8px; border: 1px solid transparent;
+    background: transparent; color: var(--text); font-size: 13px; cursor: pointer; text-align: left; width: 100%;
+  }
+  .new-model-opt.active { background: rgba(59,130,246,0.16); border-color: var(--accent); color: #fff; font-weight: 600; }
   .btn-row { display: flex; gap: 8px; margin-top: 10px; }
   .primary-btn {
     flex: 1; padding: 11px; border-radius: 11px; border: 0;
@@ -638,18 +675,26 @@
       <div class="u-card">
         <label class="field-label">选择工作目录 / 项目</label>
         <div id="projList" class="proj-list"></div>
-        <div id="customPathWrap" style="display:none;margin-top:8px">
-          <label class="field-label" for="customPathInput">电脑端本地目录路径</label>
-          <input class="field-input" id="customPathInput" type="text" placeholder="/Users/yourname/project 或 ~/project" />
+        <div id="dirBrowserWrap" class="dir-browser" style="display:none">
+          <div id="dirQuickRow" class="dir-quick"></div>
+          <div class="dir-bar">
+            <button type="button" class="icon-btn" id="dirUpBtn" style="height:30px;min-width:30px;padding:0 8px;font-size:12px" title="上一级"><span class="ic"><i data-lucide="arrow-up"></i></span></button>
+            <div id="dirCurrentPath" class="dir-cur">~</div>
+            <button type="button" class="primary-btn" id="dirPickBtn" style="flex:0 0 auto;padding:6px 10px;font-size:12px;border-radius:8px">选此目录</button>
+          </div>
+          <div id="dirListEl" class="dir-list"></div>
         </div>
 
-        <label class="field-label" style="margin-top:12px">模型档位（选填）</label>
-        <div id="newModelTiers" class="tier-row">
-          <button type="button" class="tier-pill active" data-tier="">默认</button>
-          <button type="button" class="tier-pill" data-tier="pro">Pro</button>
-          <button type="button" class="tier-pill" data-tier="flash">Flash</button>
-          <button type="button" class="tier-pill" data-tier="flash_lite">Lite</button>
-        </div>
+        <label class="field-label" style="margin-top:12px">选择模型（读取电脑端实际模型）</label>
+        <button type="button" class="proj-opt" id="newModelToggleBtn">
+          <span class="ic" style="color:var(--accent)"><i data-lucide="cpu"></i></span>
+          <div class="proj-opt-main">
+            <div class="proj-opt-name" id="newModelCurrentLabel">加载模型列表中...</div>
+            <div class="proj-opt-path">点击展开切换实际可用模型</div>
+          </div>
+          <span class="ic" style="color:var(--muted)"><i data-lucide="chevron-down"></i></span>
+        </button>
+        <div id="newModelList" class="new-model-list"></div>
 
         <label class="field-label" for="newPromptInput" style="margin-top:12px">首条消息（选填）</label>
         <textarea class="field-input" id="newPromptInput" rows="3" placeholder="直接输入任务指令，创建后立即开始执行；留空则进入空会话后再发..."></textarea>
@@ -1673,22 +1718,122 @@ async function fetchApprovals() {
 const newSessionSheet = document.getElementById('newSessionSheet');
 const newSessionBackdrop = document.getElementById('newSessionBackdrop');
 const projListEl = document.getElementById('projList');
-const customPathWrap = document.getElementById('customPathWrap');
-const customPathInput = document.getElementById('customPathInput');
+const dirBrowserWrap = document.getElementById('dirBrowserWrap');
+const dirQuickRow = document.getElementById('dirQuickRow');
+const dirUpBtn = document.getElementById('dirUpBtn');
+const dirCurrentPathEl = document.getElementById('dirCurrentPath');
+const dirPickBtn = document.getElementById('dirPickBtn');
+const dirListEl = document.getElementById('dirListEl');
+const newModelToggleBtn = document.getElementById('newModelToggleBtn');
+const newModelCurrentLabel = document.getElementById('newModelCurrentLabel');
+const newModelListEl = document.getElementById('newModelList');
 const newPromptInput = document.getElementById('newPromptInput');
 const createSessionBtn = document.getElementById('createSessionBtn');
 let projectsCache = [];
 let selectedProjectId = 'outside-of-project';
-let selectedNewModelTier = '';
+let pickedCustomPath = '';
+let browserCurrentPath = '';
+let browserParentPath = null;
+let selectedNewModelLabel = '';
+let availableNewModels = [];
+
+function groupRealModels(list) {
+  const groups = new Map();
+  for (const m of list) {
+    const label = typeof m === 'string' ? m : (m?.label || '');
+    if (!label) continue;
+    let cat = '其他模型';
+    if (/gemini/i.test(label)) cat = 'Gemini';
+    else if (/claude/i.test(label)) cat = 'Claude';
+    else if (/orchestrator/i.test(label)) cat = 'Orchestrator';
+    else if (/gpt|o1|o3|codex/i.test(label)) cat = 'OpenAI';
+    if (!groups.has(cat)) groups.set(cat, []);
+    groups.get(cat).push(label);
+  }
+  return groups;
+}
+
+function renderNewModelOptions() {
+  newModelCurrentLabel.textContent = selectedNewModelLabel || '跟随电脑端当前默认模型';
+  if (!availableNewModels.length) {
+    newModelListEl.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:8px">未读取到电脑端模型列表，将使用默认模型</div>';
+    return;
+  }
+  const groups = groupRealModels(availableNewModels);
+  let html = `<button type="button" class="new-model-opt ${!selectedNewModelLabel ? 'active' : ''}" data-mlabel="">
+    <span>跟随电脑端当前默认模型</span>
+    ${!selectedNewModelLabel ? '<span class="ic" style="color:var(--accent)"><i data-lucide="check"></i></span>' : ''}
+  </button>`;
+  for (const [cat, labels] of groups.entries()) {
+    html += `<div class="new-model-group">${escapeHtml(cat)}</div>`;
+    for (const lbl of labels) {
+      const act = selectedNewModelLabel === lbl;
+      html += `<button type="button" class="new-model-opt ${act ? 'active' : ''}" data-mlabel="${escapeHtml(lbl)}">
+        <span>${escapeHtml(lbl)}</span>
+        ${act ? '<span class="ic" style="color:var(--accent)"><i data-lucide="check"></i></span>' : ''}
+      </button>`;
+    }
+  }
+  newModelListEl.innerHTML = html;
+  newModelListEl.querySelectorAll('.new-model-opt').forEach(btn => {
+    btn.onclick = () => {
+      selectedNewModelLabel = btn.dataset.mlabel || '';
+      newModelListEl.classList.remove('open');
+      renderNewModelOptions();
+    };
+  });
+  hydrateIcons();
+}
+
+async function loadDirBrowser(targetPath = '') {
+  dirListEl.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:8px">正在读取电脑目录...</div>';
+  try {
+    const q = targetPath ? `?path=${encodeURIComponent(targetPath)}` : '';
+    const res = await fetch(`./api/fs/dirs${q}`, { cache: 'no-store' });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || '读取失败');
+    browserCurrentPath = data.current;
+    browserParentPath = data.parent;
+    dirCurrentPathEl.textContent = data.current;
+    dirCurrentPathEl.title = data.current;
+    dirUpBtn.disabled = !data.parent;
+    dirQuickRow.innerHTML = (data.quickDirs || []).map(q => `
+      <button type="button" class="dir-chip ${q.path === data.current ? 'active' : ''}" data-qpath="${escapeHtml(q.path)}">${escapeHtml(q.label)}</button>
+    `).join('');
+    dirQuickRow.querySelectorAll('.dir-chip').forEach(b => {
+      b.onclick = () => loadDirBrowser(b.dataset.qpath);
+    });
+    if (!data.dirs?.length) {
+      dirListEl.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:8px">当前目录下没有子文件夹，可直接点击上方“选此目录”</div>';
+    } else {
+      dirListEl.innerHTML = data.dirs.map(d => `
+        <button type="button" class="dir-item" data-dpath="${escapeHtml(d.path)}">
+          <span class="ic" style="color:${d.isGit ? '#86efac' : 'var(--accent)'}"><i data-lucide="folder"></i></span>
+          <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(d.name)}</span>
+          ${d.isGit ? '<span class="dir-git">Git</span>' : ''}
+          <span class="ic" style="color:var(--muted)"><i data-lucide="chevron-right"></i></span>
+        </button>
+      `).join('');
+      dirListEl.querySelectorAll('.dir-item').forEach(b => {
+        b.onclick = () => loadDirBrowser(b.dataset.dpath);
+      });
+    }
+    hydrateIcons();
+  } catch (err) {
+    dirListEl.innerHTML = `<div style="font-size:12px;color:#fca5a5;padding:8px">${escapeHtml(err.message)}</div>`;
+  }
+}
 
 function renderProjectOptions() {
+  const customDesc = pickedCustomPath ? pickedCustomPath : '浏览并选择电脑上的任意文件夹';
+  const customName = pickedCustomPath ? `已选目录: ${pickedCustomPath.split(/[\\/]/).filter(Boolean).pop() || pickedCustomPath}` : '浏览电脑文件夹...';
   const opts = [
     ...projectsCache,
-    { id: '__custom__', name: '自定义本地目录...', path: '输入电脑上的文件夹绝对路径或 ~/...', isCustom: true }
+    { id: '__custom__', name: customName, path: customDesc, isCustom: true }
   ];
   projListEl.innerHTML = opts.map(p => `
     <button type="button" class="proj-opt ${selectedProjectId === p.id ? 'active' : ''}" data-pid="${escapeHtml(p.id)}">
-      <span class="ic" style="color:${p.isCustom ? 'var(--accent)' : 'var(--text-soft)'}"><i data-lucide="${p.isCustom ? 'folder-plus' : (p.isOutside ? 'globe' : 'folder')}"></i></span>
+      <span class="ic" style="color:${p.isCustom ? 'var(--accent)' : 'var(--text-soft)'}"><i data-lucide="${p.isCustom ? 'folder-search' : (p.isOutside ? 'globe' : 'folder')}"></i></span>
       <div class="proj-opt-main">
         <div class="proj-opt-name">${escapeHtml(p.name)}</div>
         ${p.path ? `<div class="proj-opt-path">${escapeHtml(p.path)}</div>` : ''}
@@ -1699,9 +1844,13 @@ function renderProjectOptions() {
   projListEl.querySelectorAll('.proj-opt').forEach(btn => {
     btn.onclick = () => {
       selectedProjectId = btn.dataset.pid;
-      customPathWrap.style.display = selectedProjectId === '__custom__' ? 'block' : 'none';
+      if (selectedProjectId === '__custom__') {
+        dirBrowserWrap.style.display = 'block';
+        loadDirBrowser(pickedCustomPath || browserCurrentPath || '');
+      } else {
+        dirBrowserWrap.style.display = 'none';
+      }
       renderProjectOptions();
-      if (selectedProjectId === '__custom__') customPathInput.focus();
     };
   });
   hydrateIcons();
@@ -1710,31 +1859,40 @@ function renderProjectOptions() {
 async function openNewSessionSheet() {
   closeDrawer();
   newPromptInput.value = '';
-  customPathInput.value = '';
-  selectedNewModelTier = '';
-  document.querySelectorAll('#newModelTiers .tier-pill').forEach(b => b.classList.toggle('active', b.dataset.tier === ''));
+  pickedCustomPath = '';
+  dirBrowserWrap.style.display = 'none';
+  newModelListEl.classList.remove('open');
   createSessionBtn.textContent = '创建并进入';
   createSessionBtn.disabled = false;
   projListEl.innerHTML = '<div style="font-size:12.5px;color:var(--muted);padding:8px">正在读取工作目录列表...</div>';
-  customPathWrap.style.display = 'none';
+  newModelCurrentLabel.textContent = '正在读取实际模型...';
   newSessionSheet.classList.add('open');
   newSessionBackdrop.classList.add('open');
-  try {
-    const res = await fetch('./api/projects', { cache: 'no-store' });
-    const data = await res.json();
-    if (!data.ok) throw new Error(data.error || '加载失败');
-    projectsCache = data.projects || [];
-    if (data.homeDir) customPathInput.placeholder = `${data.homeDir}/your-project`;
+
+  const [projRes, modelRes] = await Promise.allSettled([
+    fetch('./api/projects', { cache: 'no-store' }).then(r => r.json()),
+    fetch('./api/models', { cache: 'no-store' }).then(r => r.json())
+  ]);
+
+  if (projRes.status === 'fulfilled' && projRes.value?.ok) {
+    projectsCache = projRes.value.projects || [];
     if (!projectsCache.some(p => p.id === selectedProjectId)) {
       selectedProjectId = projectsCache[0]?.id || 'outside-of-project';
     }
-    renderProjectOptions();
-  } catch (err) {
+  } else {
     projectsCache = [{ id: 'outside-of-project', name: '无项目 (Outside of Project)', path: '', isOutside: true }];
     selectedProjectId = 'outside-of-project';
-    renderProjectOptions();
-    showToast('读取项目列表失败，仍可创建: ' + err.message);
   }
+  renderProjectOptions();
+
+  if (modelRes.status === 'fulfilled' && modelRes.value?.ok) {
+    availableNewModels = modelRes.value.models || [];
+    selectedNewModelLabel = modelRes.value.selected || '';
+  } else {
+    availableNewModels = [];
+    selectedNewModelLabel = '';
+  }
+  renderNewModelOptions();
 }
 
 function closeNewSessionSheet() {
@@ -1747,12 +1905,19 @@ document.getElementById('closeNewSessionSheet').onclick = closeNewSessionSheet;
 document.getElementById('cancelNewSessionBtn').onclick = closeNewSessionSheet;
 newSessionBackdrop.onclick = closeNewSessionSheet;
 
-document.querySelectorAll('#newModelTiers .tier-pill').forEach(btn => {
-  btn.onclick = () => {
-    selectedNewModelTier = btn.dataset.tier || '';
-    document.querySelectorAll('#newModelTiers .tier-pill').forEach(b => b.classList.toggle('active', b === btn));
-  };
-});
+dirUpBtn.onclick = () => { if (browserParentPath) loadDirBrowser(browserParentPath); };
+dirPickBtn.onclick = () => {
+  if (!browserCurrentPath) return;
+  pickedCustomPath = browserCurrentPath;
+  selectedProjectId = '__custom__';
+  dirBrowserWrap.style.display = 'none';
+  renderProjectOptions();
+  showToast('已选择目录: ' + pickedCustomPath);
+};
+
+newModelToggleBtn.onclick = () => {
+  newModelListEl.classList.toggle('open');
+};
 
 newPromptInput.addEventListener('input', () => {
   createSessionBtn.textContent = newPromptInput.value.trim() ? '创建并发送' : '创建并进入';
@@ -1760,10 +1925,10 @@ newPromptInput.addEventListener('input', () => {
 
 createSessionBtn.onclick = async () => {
   const isCustom = selectedProjectId === '__custom__';
-  const customPath = isCustom ? customPathInput.value.trim() : '';
-  if (isCustom && !customPath) {
-    showToast('请输入电脑上的本地目录路径');
-    customPathInput.focus();
+  if (isCustom && !pickedCustomPath) {
+    showToast('请先在目录浏览器中点“选此目录”');
+    dirBrowserWrap.style.display = 'block';
+    if (!browserCurrentPath) loadDirBrowser('');
     return;
   }
   const prompt = newPromptInput.value.trim();
@@ -1775,8 +1940,8 @@ createSessionBtn.onclick = async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         projectId: isCustom ? '' : selectedProjectId,
-        customPath,
-        model: selectedNewModelTier,
+        customPath: isCustom ? pickedCustomPath : '',
+        modelLabel: selectedNewModelLabel,
         prompt
       })
     });
@@ -1792,6 +1957,7 @@ createSessionBtn.onclick = async () => {
     showToast(data.sentPrompt ? '已创建并发送消息' : '已创建新会话，可直接发送消息');
     await fetchSessions();
     await fetchMessages(true);
+    fetchModels();
     fetchDocs();
     fetchGit();
     setTimeout(() => { fetchSessions(); fetchMessages(true); }, 1500);

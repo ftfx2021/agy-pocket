@@ -577,9 +577,37 @@ app.get('/api/sessions', requireAuth, async (req, res) => {
   }
 });
 
+const queueStatePath = join(__dirname, 'queue-state.json');
 const messageQueues = new Map(); // sessionId -> [{ id, text, createdAt }]
 const queueCooldownUntil = new Map();
+const queueIdleStreak = new Map();
 const queueFlushing = new Set();
+
+function loadQueueState() {
+  try {
+    if (!existsSync(queueStatePath)) return;
+    const raw = JSON.parse(readFileSync(queueStatePath, 'utf-8'));
+    if (raw && typeof raw === 'object') {
+      for (const [id, arr] of Object.entries(raw)) {
+        if (UUID_RE.test(id) && Array.isArray(arr) && arr.length) {
+          messageQueues.set(id, arr.filter(x => x && typeof x.text === 'string' && x.text.trim()));
+        }
+      }
+    }
+  } catch {}
+}
+
+function saveQueueState() {
+  try {
+    const obj = {};
+    for (const [id, arr] of messageQueues.entries()) {
+      if (arr.length) obj[id] = arr;
+    }
+    writeFileSync(queueStatePath, JSON.stringify(obj, null, 2));
+  } catch {}
+}
+
+loadQueueState();
 
 function getSessionQueue(id) {
   return messageQueues.get(id) || [];
@@ -654,6 +682,12 @@ async function sendPromptViaCdp(id, text) {
     }
     if (target.conversationId !== id) {
       await new Promise(r => setTimeout(r, 200));
+    }
+
+    // Guard: never inject text or report success if the agent is ALREADY running on this conversation
+    const alreadyBusy = await evalVal(`Boolean(document.querySelector('[data-testid="input-cancel-button"], [data-testid="send-button-loading"], [data-testid="send-button-pending"]'))`);
+    if (alreadyBusy) {
+      throw new Error('AGENT_BUSY');
     }
 
     const focused = await evalVal(`(() => {
@@ -745,17 +779,31 @@ async function drainMessageQueues() {
   const now = Date.now();
   for (const [id, q] of messageQueues.entries()) {
     if (!q.length || queueFlushing.has(id)) continue;
-    if ((queueCooldownUntil.get(id) || 0) > now) continue;
+    if ((queueCooldownUntil.get(id) || 0) > now) { queueIdleStreak.set(id, 0); continue; }
     const meta = byId.get(id);
-    if (meta?.running || (meta?.activeSubagents?.length || 0) > 0) continue;
+    if (!meta || meta.running || meta.mainRunning || (meta.activeSubagents?.length || 0) > 0 || (meta.activeBgTasks?.length || 0) > 0) {
+      queueIdleStreak.set(id, 0);
+      continue;
+    }
+    // Require 2 consecutive idle polls (~4s) to avoid draining during brief tool-call transitions
+    const streak = (queueIdleStreak.get(id) || 0) + 1;
+    queueIdleStreak.set(id, streak);
+    if (streak < 2) continue;
+
     queueFlushing.add(id);
     const nextItem = q[0];
     try {
       await sendPromptViaCdp(id, nextItem.text);
       q.shift();
       if (!q.length) messageQueues.delete(id);
-    } catch {
-      // Keep item in queue to retry on next tick
+      queueIdleStreak.set(id, 0);
+      saveQueueState();
+    } catch (err) {
+      // Keep item safely in queue to retry once agent is truly idle
+      if (err?.message === 'AGENT_BUSY') {
+        queueIdleStreak.set(id, 0);
+        queueCooldownUntil.set(id, Date.now() + 3000);
+      }
     } finally {
       queueFlushing.delete(id);
     }
@@ -802,11 +850,25 @@ app.post('/api/sessions/:id/send', requireAuth, async (req, res) => {
       const item = { id: randomBytes(6).toString('hex'), text, createdAt: Date.now() };
       if (!messageQueues.has(id)) messageQueues.set(id, []);
       messageQueues.get(id).push(item);
+      queueIdleStreak.set(id, 0);
+      saveQueueState();
       return res.json({ ok: true, queued: true, item, queue: getSessionQueue(id) });
     }
 
-    await sendPromptViaCdp(id, text);
-    res.json({ ok: true, queued: false, queue: getSessionQueue(id) });
+    try {
+      await sendPromptViaCdp(id, text);
+      res.json({ ok: true, queued: false, queue: getSessionQueue(id) });
+    } catch (sendErr) {
+      if (sendErr?.message === 'AGENT_BUSY') {
+        const item = { id: randomBytes(6).toString('hex'), text, createdAt: Date.now() };
+        if (!messageQueues.has(id)) messageQueues.set(id, []);
+        messageQueues.get(id).push(item);
+        queueIdleStreak.set(id, 0);
+        saveQueueState();
+        return res.json({ ok: true, queued: true, item, queue: getSessionQueue(id) });
+      }
+      throw sendErr;
+    }
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
@@ -819,6 +881,7 @@ app.delete('/api/sessions/:id/queue/:msgId', requireAuth, (req, res) => {
   const next = q.filter(item => item.id !== msgId);
   if (next.length) messageQueues.set(id, next);
   else messageQueues.delete(id);
+  saveQueueState();
   res.json({ ok: true, queue: next });
 });
 
@@ -1630,6 +1693,101 @@ app.get('/api/sessions/:id/task-log/:taskId', requireAuth, (req, res) => {
   }
 });
 
+async function selectModelViaCdp(label, conversationId = '') {
+  const target = await getActiveDesktopTarget();
+  if (!target?.wsUrl) throw new Error('电脑端未在线');
+  const raw = await cdpCall(target.wsUrl, async send => {
+    const evalVal = async expression => {
+      const r = await send('Runtime.evaluate', { expression, returnByValue: true });
+      return r?.result?.value;
+    };
+    if (UUID_RE.test(conversationId) && target.conversationId !== conversationId) {
+      await send('Page.navigate', { url: `${target.origin}/c/${conversationId}` });
+    }
+    for (let i = 0; i < 25; i++) {
+      const ready = await evalVal(`Boolean(document.querySelector('button[data-testid="model-selector-trigger"]'))`);
+      if (ready) break;
+      await new Promise(r => setTimeout(r, 200));
+    }
+    const expr = `((targetLabel) => {
+      const trigger = document.querySelector('button[data-testid="model-selector-trigger"]');
+      if (!trigger) return JSON.stringify({ ok: false, error: '未找到模型选择器' });
+      const key = Object.keys(trigger).find(k => k.startsWith('__reactFiber$'));
+      let fiber = key ? trigger[key] : null;
+      if (!fiber) return JSON.stringify({ ok: false, error: '无法读取 React 状态' });
+      if (fiber.alternate) {
+        let root = fiber;
+        while (root.return) root = root.return;
+        if (root.stateNode?.current && root !== root.stateNode.current) fiber = fiber.alternate;
+      }
+      let selector = null;
+      for (let node = fiber; node; node = node.return) {
+        const props = node.memoizedProps;
+        if (!props || typeof props !== 'object') continue;
+        const cand = props.value && typeof props.value === 'object' ? props.value : props;
+        if (typeof cand.setSelectedModel === 'function' && cand.selectedModel && Array.isArray(cand.modelOptions)) {
+          selector = cand;
+          break;
+        }
+      }
+      if (!selector) return JSON.stringify({ ok: false, error: '未找到模型控制器' });
+      const opt = selector.modelOptions.find(o => o && o.label === targetLabel);
+      if (!opt) return JSON.stringify({ ok: false, error: '未找到指定模型: ' + targetLabel });
+      selector.setSelectedModel(opt);
+      return JSON.stringify({ ok: true, selected: opt.label });
+    })(${JSON.stringify(label)})`;
+    return (await evalVal(expr)) || '{}';
+  });
+  const data = JSON.parse(raw);
+  if (!data.ok) throw new Error(data.error || '切换模型失败');
+  return data;
+}
+
+app.get('/api/fs/dirs', requireAuth, (req, res) => {
+  try {
+    const home = os.homedir();
+    const rawPath = typeof req.query.path === 'string' && req.query.path.trim() ? req.query.path.trim() : home;
+    const expanded = rawPath === '~' || rawPath.startsWith('~/') ? join(home, rawPath.slice(1)) : rawPath;
+    const current = resolve(expanded);
+    if (!existsSync(current) || !statSync(current).isDirectory()) {
+      return res.status(400).json({ ok: false, error: `目录不存在: ${current}` });
+    }
+    const showHidden = req.query.showHidden === '1';
+    const entries = readdirSync(current, { withFileTypes: true });
+    const dirs = [];
+    for (const ent of entries) {
+      if (!showHidden && ent.name.startsWith('.')) continue;
+      const full = join(current, ent.name);
+      let isDir = ent.isDirectory();
+      if (!isDir && ent.isSymbolicLink()) {
+        try { isDir = statSync(full).isDirectory(); } catch { isDir = false; }
+      }
+      if (!isDir) continue;
+      let isGit = false;
+      try { isGit = existsSync(join(full, '.git')); } catch {}
+      dirs.push({ name: ent.name, path: full, isGit });
+    }
+    dirs.sort((a, b) => Number(b.isGit) - Number(a.isGit) || a.name.localeCompare(b.name, 'zh-CN'));
+    const parent = dirname(current) !== current ? dirname(current) : null;
+    const quickCandidates = [
+      { label: '主目录', path: home },
+      { label: '桌面', path: join(home, 'Desktop') },
+      { label: '文档', path: join(home, 'Documents') },
+      { label: '开发', path: join(home, '开发') },
+      { label: '学习', path: join(home, '学习') },
+      { label: 'Projects', path: join(home, 'Projects') },
+      { label: 'code', path: join(home, 'code') },
+      { label: 'Scratch', path: join(home, '.gemini', 'antigravity', 'scratch') }
+    ];
+    const quickDirs = quickCandidates.filter(c => {
+      try { return existsSync(c.path) && statSync(c.path).isDirectory(); } catch { return false; }
+    });
+    res.json({ ok: true, current, parent, home, quickDirs, dirs: dirs.slice(0, 200) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 app.get('/api/projects', requireAuth, async (req, res) => {
   try {
     const projects = await listProjectsInfo();
@@ -1644,6 +1802,7 @@ app.post('/api/sessions/new', requireAuth, async (req, res) => {
     let projectId = typeof req.body?.projectId === 'string' ? req.body.projectId.trim() : '';
     const customPath = typeof req.body?.customPath === 'string' ? req.body.customPath.trim() : '';
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+    const modelLabel = typeof req.body?.modelLabel === 'string' ? req.body.modelLabel.trim() : '';
     const model = typeof req.body?.model === 'string' ? req.body.model.trim() : '';
     const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
 
@@ -1677,27 +1836,41 @@ app.post('/api/sessions/new', requireAuth, async (req, res) => {
       }
     }
 
+    const useCdpForModel = Boolean(modelLabel);
     const body = {};
     if (projectId && projectId !== 'outside-of-project') body.projectId = projectId;
     if (title) body.title = title;
-    if (model) body.model = model;
-    if (prompt) body.prompt = [{ text: prompt }];
+    if (!useCdpForModel && model) body.model = model;
+    if (!useCdpForModel && prompt) body.prompt = [{ text: prompt }];
 
     const created = await lsRpc('product.v1.ConversationService', 'CreateConversation', body, 12000);
     const newId = created?.conversation?.id;
     if (!newId) throw new Error('未能获取到新会话 ID');
 
-    // Best-effort sync desktop Hub to the newly created conversation
-    try {
-      const target = await getActiveDesktopTarget();
-      if (target?.wsUrl) {
-        await cdpCall(target.wsUrl, async send => {
-          await send('Page.navigate', { url: `${target.origin}/c/${newId}` });
-        });
+    let selectedModel = '';
+    let sentPrompt = Boolean(!useCdpForModel && prompt);
+    if (useCdpForModel) {
+      try {
+        const resModel = await selectModelViaCdp(modelLabel, newId);
+        selectedModel = resModel.selected || modelLabel;
+      } catch {}
+      if (prompt) {
+        await sendPromptViaCdp(newId, prompt);
+        sentPrompt = true;
       }
-    } catch {}
+    } else {
+      // Best-effort sync desktop Hub to the newly created conversation
+      try {
+        const target = await getActiveDesktopTarget();
+        if (target?.wsUrl) {
+          await cdpCall(target.wsUrl, async send => {
+            await send('Page.navigate', { url: `${target.origin}/c/${newId}` });
+          });
+        }
+      } catch {}
+    }
 
-    res.json({ ok: true, id: newId, conversation: created.conversation, sentPrompt: Boolean(prompt) });
+    res.json({ ok: true, id: newId, conversation: created.conversation, selectedModel, sentPrompt });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
