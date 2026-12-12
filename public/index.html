@@ -834,16 +834,35 @@
     --glow-conic: conic-gradient(from 0deg, #0096ff, #38bdf8, #ffe552, #ff2a3c, #00c4ff, #0096ff);
     --glow-opacity: 0.68;
   }
-  html[data-theme="doraemon"] .dock { background: linear-gradient(180deg, rgba(224,244,255,0), rgba(224,244,255,0.82) 32%); }
+  html[data-theme="doraemon"] .dock { background: linear-gradient(180deg, rgba(224,244,255,0), rgba(224,244,255,0.35) 55%, rgba(224,244,255,0.58)); }
   html[data-theme="doraemon"] body {
-    background: url('./themes/doraemon-sky.jpg') center/cover no-repeat fixed;
+    background: url('./themes/doraemon-sky.jpg?v=2') center/cover no-repeat fixed;
   }
   html[data-theme="doraemon"] header {
+    position: relative;
     background: linear-gradient(180deg, #20b8ff 0%, #0096e6 100%);
     border-bottom: 4px solid #e60012;
     color: #fff;
     box-shadow: 0 3px 12px rgba(0,150,230,0.28);
     backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  html[data-theme="doraemon"] header::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -12px;
+    transform: translateX(-50%);
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 66%, #16243d 0 2.3px, transparent 2.6px),
+      linear-gradient(180deg, transparent 38%, #16243d 38% 45%, #ffe552 45% 51%, #16243d 51% 56%, transparent 56%),
+      radial-gradient(circle at 34% 26%, #fff9c4 0%, #ffe042 48%, #e59e00 100%);
+    border: 2px solid #16243d;
+    box-shadow: 0 2px 5px rgba(22,36,61,0.35);
+    pointer-events: none;
+    z-index: 20;
   }
   html[data-theme="doraemon"] header .title { color: #fff; text-shadow: 0 1px 2px rgba(0,70,130,0.35); }
   html[data-theme="doraemon"] header .sub, html[data-theme="doraemon"] header #statusText { color: #e0f7ff; }
@@ -868,8 +887,16 @@
     background: #ffffff; border: 1.5px solid #7dd3fc; color: #16243d; border-radius: 999px;
   }
   html[data-theme="doraemon"] .msg-assistant {
-    background: rgba(255,255,255,0.95); border: 2px solid #7dd3fc; border-radius: 20px;
+    background: rgba(255,255,255,0.88); border: 2px solid #7dd3fc; border-radius: 20px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
     color: #16243d; box-shadow: 0 4px 12px rgba(0,150,230,0.14);
+  }
+  html[data-theme="doraemon"] .q-chip {
+    background: rgba(255,255,255,0.92); border: 1.5px solid #7dd3fc; color: #16243d; font-weight: 600;
+  }
+  html[data-theme="doraemon"] #newBtn {
+    background: linear-gradient(180deg, #ff9ec4 0%, #ff6da5 100%);
+    border: 1.5px solid #16243d; color: #fff; box-shadow: 0 2px 0 #16243d;
   }
   html[data-theme="doraemon"] .msg-user {
     background: linear-gradient(135deg, #0ea5e9, #0088d6);
@@ -2571,8 +2598,8 @@ const THEMES = [
     img: './themes/xp-bliss.jpg', bar: 'linear-gradient(180deg,#0997ff,#0046d5)', b1: 'rgba(255,255,255,0.92)', b2: '#246ce6'
   },
   {
-    id: 'doraemon', name: '哆啦A梦口袋', desc: '卡通蓝天红项圈金铃铛',
-    img: './themes/doraemon-sky.jpg', bar: 'linear-gradient(180deg,#20b8ff,#0096e6)', b1: 'rgba(255,255,255,0.94)', b2: '#ffe552'
+    id: 'doraemon', name: '哆啦A梦口袋', desc: '蓝胖子 + 任意门 + 铜锣烧 + 金铃铛',
+    img: './themes/doraemon-sky.jpg?v=2', bar: 'linear-gradient(180deg,#20b8ff,#0096e6)', b1: 'rgba(255,255,255,0.94)', b2: '#ffe552'
   }
 ];
 
