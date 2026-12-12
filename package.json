@@ -1,0 +1,29 @@
+{
+  "name": "agy-pocket",
+  "version": "1.0.0",
+  "description": "A self-hosted mobile remote cockpit for Google Antigravity 2.0.",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "keywords": [
+    "antigravity",
+    "agy",
+    "mobile",
+    "remote-control",
+    "pwa",
+    "ai-agent",
+    "self-hosted"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "lucide": "^0.511.0",
+    "marked": "^15.0.0",
+    "ws": "^8.18.0"
+  }
+}

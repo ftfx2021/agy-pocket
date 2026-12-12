@@ -1,0 +1,11 @@
+{
+  "password": "change-me-please",
+  "port": 3563,
+  "host": "127.0.0.1",
+  "publicUrl": "https://your-domain.example.com/agy/",
+  "notify": {
+    "enabled": false,
+    "barkUrl": "",
+    "webhookUrl": ""
+  }
+}

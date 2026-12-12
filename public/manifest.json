@@ -1,0 +1,8 @@
+{
+  "name": "AGY Pocket",
+  "short_name": "AGY Pocket",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#080a0f",
+  "theme_color": "#080a0f"
+}
