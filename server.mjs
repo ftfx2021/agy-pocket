@@ -103,7 +103,7 @@ async function getActiveDesktopTarget() {
     const res = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1500) });
     if (!res.ok) return null;
     const list = await res.json();
-    const page = list.find(t => t.type === 'page' && typeof t.url === 'string' && t.url.startsWith('https://127.0.0.1:'));
+    const page = list.find(t => t.type === 'page' && typeof t.url === 'string' && /^https?:\/\/(127\.0\.0\.1|localhost):\d+/i.test(t.url));
     if (!page) return null;
     const m = page.url.match(/\/c\/([0-9a-f-]{36})/i);
     return {
