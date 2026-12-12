@@ -392,6 +392,24 @@
     flex-shrink: 0; background: var(--surface); border: 1px solid var(--border);
     color: var(--text-soft); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; cursor: pointer;
   }
+  .sess-switch-pill {
+    flex-shrink: 0; display: inline-flex; align-items: center; gap: 2px;
+    background: var(--surface); border: 1px solid var(--border-strong);
+    border-radius: 999px; padding: 2px 4px; color: var(--text);
+  }
+  .sess-switch-pill.running-mode {
+    border-color: rgba(34,197,94,0.55); background: rgba(34,197,94,0.12);
+  }
+  .sess-switch-pill button {
+    width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent;
+    color: var(--text); display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; padding: 0; font-size: 14px;
+  }
+  .sess-switch-pill button:active { background: var(--surface2); }
+  #sessSwitchLabel {
+    font-size: 11.5px; font-weight: 700; padding: 0 4px; color: var(--text-soft);
+    cursor: pointer; white-space: nowrap;
+  }
   .composer-glow-wrap {
     position: relative;
     border-radius: var(--composer-radius);
@@ -980,6 +998,11 @@
 
   <div class="dock">
     <div class="quick-row" id="chips">
+      <div class="sess-switch-pill" id="sessSwitchPill" style="display:none">
+        <button type="button" id="prevSessBtn" aria-label="上一个会话"><span class="ic"><i data-lucide="chevron-left"></i></span></button>
+        <span id="sessSwitchLabel">1/1</span>
+        <button type="button" id="nextSessBtn" aria-label="下一个会话"><span class="ic"><i data-lucide="chevron-right"></i></span></button>
+      </div>
       <button class="q-chip" data-text="继续">继续</button>
       <button class="q-chip" data-text="总结一下当前进度">总结进度</button>
       <button class="q-chip" data-text="/plan ">/plan</button>
@@ -1484,6 +1507,7 @@ function updateHeader(runningOverride, subagentsOverride) {
     statusTextEl.textContent = '空闲 · 已连接';
   }
   syncSendButton();
+  if (typeof updateSessSwitchPill === 'function') updateSessSwitchPill();
 }
 
 async function fetchSessions() {
@@ -1660,6 +1684,7 @@ inputEl.addEventListener('input', () => {
   inputEl.style.height = 'auto';
   inputEl.style.height = Math.min(inputEl.scrollHeight, 116) + 'px';
   syncSendButton();
+  if (typeof updateSessSwitchPill === 'function') updateSessSwitchPill();
 });
 
 const imgBtn = document.getElementById('imgBtn');
@@ -2656,14 +2681,29 @@ themeBtn.onclick = openThemeSheet;
 document.getElementById('closeThemeSheet').onclick = closeThemeSheet;
 themeBackdrop.onclick = closeThemeSheet;
 
-/* === Feature #17: Swipe Left/Right to Switch Active Sessions === */
-const swipePill = document.getElementById('swipePill');
-const stageWrapEl = document.getElementById('stageWrap');
+/* === Feature #17: One-Thumb Quick Session Switcher (No OS Back-Gesture Conflict) === */
+const sessSwitchPill = document.getElementById('sessSwitchPill');
+const sessSwitchLabel = document.getElementById('sessSwitchLabel');
+const prevSessBtn = document.getElementById('prevSessBtn');
+const nextSessBtn = document.getElementById('nextSessBtn');
 
 function getSwipeCandidates() {
   const running = sessions.filter(s => s.running);
   if (running.length >= 2) return { list: running, mode: '执行中' };
   return { list: sessions, mode: '会话' };
+}
+
+function updateSessSwitchPill() {
+  if (!sessSwitchPill) return;
+  const { list, mode } = getSwipeCandidates();
+  if (list.length < 2) {
+    sessSwitchPill.style.display = 'none';
+    return;
+  }
+  const idx = list.findIndex(s => s.id === currentId);
+  sessSwitchPill.style.display = 'inline-flex';
+  sessSwitchPill.classList.toggle('running-mode', mode === '执行中');
+  sessSwitchLabel.textContent = (mode === '执行中' ? '执行 ' : '') + `${idx >= 0 ? idx + 1 : 1}/${list.length}`;
 }
 
 function switchSessionByOffset(delta) {
@@ -2683,83 +2723,20 @@ function switchSessionByOffset(delta) {
   openCardKeys.clear();
   updateHeader();
   renderSessionList();
+  updateSessSwitchPill();
   fetchMessages(true);
   fetchDocs();
   fetchGit();
   showToast(`已切换${mode} (${nextIdx + 1}/${list.length})：${next.title.slice(0, 18)}`);
 }
 
-let swipeStartX = 0, swipeStartY = 0, swipeTracking = false, swipeLockedHoriz = false;
-stageWrapEl.style.touchAction = 'pan-y';
-stageWrapEl.style.overscrollBehaviorX = 'none';
 function hasOpenOverlay() {
   return Boolean(document.querySelector('#drawer.open, .sheet.open, #docViewer.open'));
 }
-function isInsideHorizontalScroll(el) {
-  let cur = el;
-  while (cur && cur !== stageWrapEl) {
-    const tag = (cur.tagName || '').toLowerCase();
-    if (tag === 'pre' || tag === 'code' || tag === 'table' || tag === 'textarea' || tag === 'input') return true;
-    if (cur.scrollWidth > cur.clientWidth + 8 && getComputedStyle(cur).overflowX !== 'hidden') return true;
-    cur = cur.parentElement;
-  }
-  return false;
-}
 
-stageWrapEl.addEventListener('touchstart', e => {
-  if (e.touches.length !== 1 || hasOpenOverlay() || isInsideHorizontalScroll(e.target)) {
-    swipeTracking = false;
-    swipeLockedHoriz = false;
-    return;
-  }
-  swipeStartX = e.touches[0].clientX;
-  swipeStartY = e.touches[0].clientY;
-  swipeTracking = true;
-  swipeLockedHoriz = false;
-}, { passive: true });
-
-stageWrapEl.addEventListener('touchmove', e => {
-  if (!swipeTracking || e.touches.length !== 1) return;
-  const dx = e.touches[0].clientX - swipeStartX;
-  const dy = e.touches[0].clientY - swipeStartY;
-  if (!swipeLockedHoriz && Math.abs(dy) > Math.abs(dx) * 0.9 && Math.abs(dy) > 16) {
-    swipeTracking = false;
-    swipePill.classList.remove('show');
-    return;
-  }
-  if (Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.25) {
-    swipeLockedHoriz = true;
-    if (e.cancelable) e.preventDefault();
-  }
-  if (swipeLockedHoriz && Math.abs(dx) > 28) {
-    const { list, mode } = getSwipeCandidates();
-    if (list.length >= 2) {
-      const delta = dx < 0 ? 1 : -1;
-      let idx = list.findIndex(s => s.id === currentId);
-      if (idx < 0) idx = delta > 0 ? -1 : 0;
-      const target = list[(idx + delta + list.length) % list.length];
-      swipePill.textContent = (delta > 0 ? `下一个${mode} → ` : `← 上一个${mode} `) + (target?.title || '').slice(0, 16);
-      swipePill.classList.add('show');
-    }
-  } else {
-    swipePill.classList.remove('show');
-  }
-}, { passive: false });
-
-stageWrapEl.addEventListener('touchend', e => {
-  swipePill.classList.remove('show');
-  if (!swipeTracking) return;
-  swipeTracking = false;
-  const wasHoriz = swipeLockedHoriz;
-  swipeLockedHoriz = false;
-  const t = e.changedTouches?.[0];
-  if (!t) return;
-  const dx = t.clientX - swipeStartX;
-  const dy = t.clientY - swipeStartY;
-  if (wasHoriz && Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-    switchSessionByOffset(dx < 0 ? 1 : -1);
-  }
-}, { passive: true });
+prevSessBtn.onclick = () => switchSessionByOffset(-1);
+nextSessBtn.onclick = () => switchSessionByOffset(1);
+sessSwitchLabel.onclick = openDrawer;
 
 document.addEventListener('keydown', e => {
   if (e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !hasOpenOverlay()) {
