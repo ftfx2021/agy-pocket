@@ -513,6 +513,8 @@ function requireAuth(req, res, next) {
 }
 
 app.get('/login', (req, res) => {
+  const cookies = parseCookies(req.headers.cookie);
+  if (verifyToken(cookies[COOKIE_NAME])) return res.redirect('./');
   res.type('html').send(`<!doctype html>
 <html lang="zh-CN">
 <head>
