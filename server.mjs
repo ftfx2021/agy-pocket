@@ -1100,7 +1100,11 @@ app.post('/api/permissions/select', requireAuth, async (req, res) => {
     const raw = await cdpCall(target.wsUrl, async send => {
       if (UUID_RE.test(conversationId) && target.conversationId !== conversationId) {
         await send('Page.navigate', { url: `${target.origin}/c/${conversationId}` });
-        await new Promise(r => setTimeout(r, 1100));
+      }
+      for (let i = 0; i < 25; i++) {
+        const r = await send('Runtime.evaluate', { expression: `Boolean(document.querySelector('button[data-testid="permissions-selector-trigger"]'))`, returnByValue: true });
+        if (r?.result?.value) break;
+        await new Promise(r => setTimeout(r, 200));
       }
       const checkRes = await send('Runtime.evaluate', {
         expression: `(() => {
@@ -1407,7 +1411,11 @@ app.post('/api/models/select', requireAuth, async (req, res) => {
     const raw = await cdpCall(target.wsUrl, async send => {
       if (UUID_RE.test(conversationId) && target.conversationId !== conversationId) {
         await send('Page.navigate', { url: `${target.origin}/c/${conversationId}` });
-        await new Promise(r => setTimeout(r, 1100));
+      }
+      for (let i = 0; i < 25; i++) {
+        const r = await send('Runtime.evaluate', { expression: `Boolean(document.querySelector('button[data-testid="permissions-selector-trigger"]'))`, returnByValue: true });
+        if (r?.result?.value) break;
+        await new Promise(r => setTimeout(r, 200));
       }
       const expr = `((targetLabel) => {
         const trigger = document.querySelector('button[data-testid="model-selector-trigger"]');
