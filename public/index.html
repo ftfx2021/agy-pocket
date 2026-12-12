@@ -248,9 +248,26 @@
   .field-label { font-size: 12px; font-weight: 600; color: var(--text-soft); margin: 6px 0 4px; display: block; }
   .field-input {
     width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
-    background: var(--bg); color: #fff; font-size: 13.5px; outline: none;
+    background: var(--bg); color: #fff; font-size: 13.5px; outline: none; font-family: inherit;
   }
   .field-input:focus { border-color: var(--accent); }
+  textarea.field-input { resize: vertical; min-height: 78px; line-height: 1.5; }
+  .proj-list { display: flex; flex-direction: column; gap: 6px; max-height: 190px; overflow-y: auto; margin-top: 4px; }
+  .proj-opt {
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--bg); color: var(--text);
+    cursor: pointer; text-align: left; width: 100%; transition: border-color .15s, background .15s;
+  }
+  .proj-opt.active { border-color: var(--accent); background: rgba(59,130,246,0.14); }
+  .proj-opt-main { flex: 1; min-width: 0; }
+  .proj-opt-name { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .proj-opt-path { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .tier-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 4px; }
+  .tier-pill {
+    padding: 8px 6px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg);
+    color: var(--text-soft); font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: center;
+  }
+  .tier-pill.active { border-color: var(--accent); background: rgba(59,130,246,0.18); color: #fff; }
   .btn-row { display: flex; gap: 8px; margin-top: 10px; }
   .primary-btn {
     flex: 1; padding: 11px; border-radius: 11px; border: 0;
@@ -608,6 +625,38 @@
         <div class="btn-row">
           <button type="button" class="secondary-btn" id="testNotifyBtn">发送测试</button>
           <button type="button" class="primary-btn" id="saveNotifyBtn">保存配置</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="newSessionBackdrop" class="backdrop"></div>
+  <section id="newSessionSheet" class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><span>新建会话</span><button class="icon-btn" id="closeNewSessionSheet" style="height:34px;font-size:13px" type="button">关闭</button></div>
+    <div class="sheet-scroll">
+      <div class="u-card">
+        <label class="field-label">选择工作目录 / 项目</label>
+        <div id="projList" class="proj-list"></div>
+        <div id="customPathWrap" style="display:none;margin-top:8px">
+          <label class="field-label" for="customPathInput">电脑端本地目录路径</label>
+          <input class="field-input" id="customPathInput" type="text" placeholder="/Users/yourname/project 或 ~/project" />
+        </div>
+
+        <label class="field-label" style="margin-top:12px">模型档位（选填）</label>
+        <div id="newModelTiers" class="tier-row">
+          <button type="button" class="tier-pill active" data-tier="">默认</button>
+          <button type="button" class="tier-pill" data-tier="pro">Pro</button>
+          <button type="button" class="tier-pill" data-tier="flash">Flash</button>
+          <button type="button" class="tier-pill" data-tier="flash_lite">Lite</button>
+        </div>
+
+        <label class="field-label" for="newPromptInput" style="margin-top:12px">首条消息（选填）</label>
+        <textarea class="field-input" id="newPromptInput" rows="3" placeholder="直接输入任务指令，创建后立即开始执行；留空则进入空会话后再发..."></textarea>
+
+        <div class="btn-row">
+          <button type="button" class="secondary-btn" id="cancelNewSessionBtn">取消</button>
+          <button type="button" class="primary-btn" id="createSessionBtn">创建并进入</button>
         </div>
       </div>
     </div>
@@ -1620,15 +1669,138 @@ async function fetchApprovals() {
   } catch {}
 }
 
-document.getElementById('newBtn').onclick = async () => {
+/* === New Session Sheet === */
+const newSessionSheet = document.getElementById('newSessionSheet');
+const newSessionBackdrop = document.getElementById('newSessionBackdrop');
+const projListEl = document.getElementById('projList');
+const customPathWrap = document.getElementById('customPathWrap');
+const customPathInput = document.getElementById('customPathInput');
+const newPromptInput = document.getElementById('newPromptInput');
+const createSessionBtn = document.getElementById('createSessionBtn');
+let projectsCache = [];
+let selectedProjectId = 'outside-of-project';
+let selectedNewModelTier = '';
+
+function renderProjectOptions() {
+  const opts = [
+    ...projectsCache,
+    { id: '__custom__', name: '自定义本地目录...', path: '输入电脑上的文件夹绝对路径或 ~/...', isCustom: true }
+  ];
+  projListEl.innerHTML = opts.map(p => `
+    <button type="button" class="proj-opt ${selectedProjectId === p.id ? 'active' : ''}" data-pid="${escapeHtml(p.id)}">
+      <span class="ic" style="color:${p.isCustom ? 'var(--accent)' : 'var(--text-soft)'}"><i data-lucide="${p.isCustom ? 'folder-plus' : (p.isOutside ? 'globe' : 'folder')}"></i></span>
+      <div class="proj-opt-main">
+        <div class="proj-opt-name">${escapeHtml(p.name)}</div>
+        ${p.path ? `<div class="proj-opt-path">${escapeHtml(p.path)}</div>` : ''}
+      </div>
+      ${selectedProjectId === p.id ? '<span class="ic" style="color:var(--accent)"><i data-lucide="check"></i></span>' : ''}
+    </button>
+  `).join('');
+  projListEl.querySelectorAll('.proj-opt').forEach(btn => {
+    btn.onclick = () => {
+      selectedProjectId = btn.dataset.pid;
+      customPathWrap.style.display = selectedProjectId === '__custom__' ? 'block' : 'none';
+      renderProjectOptions();
+      if (selectedProjectId === '__custom__') customPathInput.focus();
+    };
+  });
+  hydrateIcons();
+}
+
+async function openNewSessionSheet() {
+  closeDrawer();
+  newPromptInput.value = '';
+  customPathInput.value = '';
+  selectedNewModelTier = '';
+  document.querySelectorAll('#newModelTiers .tier-pill').forEach(b => b.classList.toggle('active', b.dataset.tier === ''));
+  createSessionBtn.textContent = '创建并进入';
+  createSessionBtn.disabled = false;
+  projListEl.innerHTML = '<div style="font-size:12.5px;color:var(--muted);padding:8px">正在读取工作目录列表...</div>';
+  customPathWrap.style.display = 'none';
+  newSessionSheet.classList.add('open');
+  newSessionBackdrop.classList.add('open');
   try {
-    const res = await fetch('./api/sessions/new', { method: 'POST' });
+    const res = await fetch('./api/projects', { cache: 'no-store' });
     const data = await res.json();
-    if (!data.ok) throw new Error(data.error);
-    closeDrawer();
-    showToast('已在电脑端打开新会话页');
-    setTimeout(fetchSessions, 1200);
-  } catch (err) { showToast('新建失败: ' + err.message); }
+    if (!data.ok) throw new Error(data.error || '加载失败');
+    projectsCache = data.projects || [];
+    if (data.homeDir) customPathInput.placeholder = `${data.homeDir}/your-project`;
+    if (!projectsCache.some(p => p.id === selectedProjectId)) {
+      selectedProjectId = projectsCache[0]?.id || 'outside-of-project';
+    }
+    renderProjectOptions();
+  } catch (err) {
+    projectsCache = [{ id: 'outside-of-project', name: '无项目 (Outside of Project)', path: '', isOutside: true }];
+    selectedProjectId = 'outside-of-project';
+    renderProjectOptions();
+    showToast('读取项目列表失败，仍可创建: ' + err.message);
+  }
+}
+
+function closeNewSessionSheet() {
+  newSessionSheet.classList.remove('open');
+  newSessionBackdrop.classList.remove('open');
+}
+
+document.getElementById('newBtn').onclick = openNewSessionSheet;
+document.getElementById('closeNewSessionSheet').onclick = closeNewSessionSheet;
+document.getElementById('cancelNewSessionBtn').onclick = closeNewSessionSheet;
+newSessionBackdrop.onclick = closeNewSessionSheet;
+
+document.querySelectorAll('#newModelTiers .tier-pill').forEach(btn => {
+  btn.onclick = () => {
+    selectedNewModelTier = btn.dataset.tier || '';
+    document.querySelectorAll('#newModelTiers .tier-pill').forEach(b => b.classList.toggle('active', b === btn));
+  };
+});
+
+newPromptInput.addEventListener('input', () => {
+  createSessionBtn.textContent = newPromptInput.value.trim() ? '创建并发送' : '创建并进入';
+});
+
+createSessionBtn.onclick = async () => {
+  const isCustom = selectedProjectId === '__custom__';
+  const customPath = isCustom ? customPathInput.value.trim() : '';
+  if (isCustom && !customPath) {
+    showToast('请输入电脑上的本地目录路径');
+    customPathInput.focus();
+    return;
+  }
+  const prompt = newPromptInput.value.trim();
+  createSessionBtn.disabled = true;
+  createSessionBtn.textContent = prompt ? '创建并发送中...' : '创建中...';
+  try {
+    const res = await fetch('./api/sessions/new', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        projectId: isCustom ? '' : selectedProjectId,
+        customPath,
+        model: selectedNewModelTier,
+        prompt
+      })
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || '创建失败');
+    closeNewSessionSheet();
+    if (data.id) {
+      currentId = data.id;
+      lastRenderedHash = '';
+      currentQueue = [];
+      renderQueueBar();
+    }
+    showToast(data.sentPrompt ? '已创建并发送消息' : '已创建新会话，可直接发送消息');
+    await fetchSessions();
+    await fetchMessages(true);
+    fetchDocs();
+    fetchGit();
+    setTimeout(() => { fetchSessions(); fetchMessages(true); }, 1500);
+  } catch (err) {
+    showToast('新建失败: ' + err.message);
+  } finally {
+    createSessionBtn.disabled = false;
+    createSessionBtn.textContent = newPromptInput.value.trim() ? '创建并发送' : '创建并进入';
+  }
 };
 
 document.getElementById('refreshBtn').onclick = () => {

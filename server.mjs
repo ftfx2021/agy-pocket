@@ -1,12 +1,12 @@
 import express from 'express';
 import http from 'http';
 import WebSocket from 'ws';
-import { createHmac, randomBytes } from 'crypto';
+import { createHmac, randomBytes, randomUUID } from 'crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { execFileSync, spawn } from 'child_process';
 import os from 'os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const configPath = join(__dirname, 'config.json');
@@ -531,25 +531,154 @@ function getSessionQueue(id) {
   return messageQueues.get(id) || [];
 }
 
+async function lsRpc(service, method, body = {}, timeoutMs = 8000) {
+  const { lsAddr, csrf } = getLiveLsConnection();
+  const res = await fetch(`http://${lsAddr}/${service}/${method}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Connect-Protocol-Version': '1',
+      'x-antigravity-csrf-token': csrf
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let msg = text;
+    try { const j = JSON.parse(text); msg = j.message || j.error || text; } catch {}
+    throw new Error(`LS ${method} (${res.status}): ${msg.slice(0, 200)}`);
+  }
+  try { return JSON.parse(text); } catch { return {}; }
+}
+
+async function listProjectsInfo() {
+  const { projectIds = [] } = await lsRpc('exa.language_server_pb.LanguageServerService', 'ListProjects', {});
+  const { projects = [] } = projectIds.length
+    ? await lsRpc('exa.language_server_pb.LanguageServerService', 'ReadProjects', { ids: projectIds })
+    : { projects: [] };
+  const out = [];
+  for (const p of projects) {
+    if (!p?.id || p.sidecar) continue;
+    const isOutside = p.id === 'outside-of-project';
+    let folderPath = '';
+    const res0 = p.projectResources?.resources?.[0];
+    const uri = res0?.gitFolder?.folderUri || res0?.folder?.folderUri || '';
+    if (uri) {
+      try { folderPath = fileURLToPath(uri); } catch { folderPath = decodeURIComponent(uri.replace(/^file:\/\//, '')); }
+    }
+    out.push({
+      id: p.id,
+      name: isOutside ? '无项目 (Outside of Project)' : (p.name || (folderPath ? basename(folderPath) : p.id)),
+      path: folderPath,
+      isOutside
+    });
+  }
+  if (!out.some(p => p.isOutside)) {
+    out.push({ id: 'outside-of-project', name: '无项目 (Outside of Project)', path: '', isOutside: true });
+  }
+  out.sort((a, b) => (a.isOutside ? 1 : 0) - (b.isOutside ? 1 : 0) || a.name.localeCompare(b.name));
+  return out;
+}
+
 async function sendPromptViaCdp(id, text) {
   const target = await getActiveDesktopTarget();
   if (!target?.wsUrl) throw new Error('电脑端 Antigravity 未开启 CDP 或未运行');
   await cdpCall(target.wsUrl, async send => {
+    const evalVal = async expression => {
+      const r = await send('Runtime.evaluate', { expression, returnByValue: true });
+      return r?.result?.value;
+    };
+
     if (target.conversationId !== id) {
       await send('Page.navigate', { url: `${target.origin}/c/${id}` });
-      await new Promise(r => setTimeout(r, 1200));
     }
-    await send('Runtime.evaluate', {
-      expression: `(() => {
-        const el = document.querySelector('[contenteditable="true"], textarea');
-        if (el) { el.focus(); return true; }
-        return false;
-      })()`
-    });
+    for (let i = 0; i < 25; i++) {
+      const ready = await evalVal(`Boolean(document.querySelector('[aria-label="Message input"], [data-testid="agent-input-box"] [contenteditable="true"], [contenteditable="true"], textarea'))`);
+      if (ready) break;
+      await new Promise(r => setTimeout(r, 200));
+    }
+    if (target.conversationId !== id) {
+      await new Promise(r => setTimeout(r, 200));
+    }
+
+    const focused = await evalVal(`(() => {
+      const el = document.querySelector('[aria-label="Message input"]')
+        || document.querySelector('[data-testid="agent-input-box"] [contenteditable="true"]')
+        || document.querySelector('[contenteditable="true"], textarea');
+      if (!el) return false;
+      el.scrollIntoView({ block: 'center' });
+      el.click();
+      el.focus();
+      if (el.isContentEditable) {
+        const sel = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      return true;
+    })()`);
+    if (!focused) throw new Error('未找到电脑端消息输入框');
+
+    await new Promise(r => setTimeout(r, 60));
     await send('Input.insertText', { text });
-    await new Promise(r => setTimeout(r, 80));
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+
+    // Wait for React to enable the Send button, then click it directly
+    let clickedSend = false;
+    for (let i = 0; i < 15; i++) {
+      await new Promise(r => setTimeout(r, 100));
+      const state = await evalVal(`(() => {
+        const btn = document.querySelector('[data-testid="send-button"]')
+          || document.querySelector('[data-testid="agent-input-box"] button[type="submit"]')
+          || document.querySelector('button[aria-label="Send"], button[aria-label*="Send message"]');
+        if (btn && !btn.disabled) {
+          btn.click();
+          return 'clicked';
+        }
+        return btn ? 'disabled' : 'missing';
+      })()`);
+      if (state === 'clicked') { clickedSend = true; break; }
+    }
+
+    const checkSubmitted = async () => evalVal(`(() => {
+      if (document.querySelector('[data-testid="input-cancel-button"], [data-testid="send-button-loading"], [data-testid="send-button-pending"]')) {
+        return true;
+      }
+      const el = document.querySelector('[aria-label="Message input"]')
+        || document.querySelector('[data-testid="agent-input-box"] [contenteditable="true"]')
+        || document.querySelector('[contenteditable="true"], textarea');
+      const val = el ? (el.isContentEditable ? el.innerText : el.value) : '';
+      return !val || !val.trim();
+    })()`);
+
+    let submitted = false;
+    for (let i = 0; i < 12; i++) {
+      await new Promise(r => setTimeout(r, 120));
+      if (await checkSubmitted()) { submitted = true; break; }
+    }
+
+    // Fallback: dispatch full Enter sequence (rawKeyDown + char + keyUp)
+    if (!submitted) {
+      await evalVal(`(() => {
+        const el = document.querySelector('[aria-label="Message input"]')
+          || document.querySelector('[data-testid="agent-input-box"] [contenteditable="true"]')
+          || document.querySelector('[contenteditable="true"], textarea');
+        if (el) el.focus();
+      })()`);
+      await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' });
+      await send('Input.dispatchKeyEvent', { type: 'char', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+      for (let i = 0; i < 10; i++) {
+        await new Promise(r => setTimeout(r, 120));
+        if (await checkSubmitted()) { submitted = true; break; }
+      }
+    }
+
+    if (!submitted) {
+      throw new Error(clickedSend ? '已点击发送但输入框未清空，请检查电脑端状态' : '消息已填入输入框但未找到可用的发送按钮');
+    }
   });
   queueCooldownUntil.set(id, Date.now() + 5500);
 }
@@ -1447,14 +1576,74 @@ app.get('/api/sessions/:id/task-log/:taskId', requireAuth, (req, res) => {
   }
 });
 
-app.post('/api/sessions/new', requireAuth, async (req, res) => {
-  const target = await getActiveDesktopTarget();
-  if (!target?.wsUrl) return res.status(503).json({ ok: false, error: '电脑端未在线' });
+app.get('/api/projects', requireAuth, async (req, res) => {
   try {
-    await cdpCall(target.wsUrl, async send => {
-      await send('Page.navigate', { url: `${target.origin}/` });
-    });
-    res.json({ ok: true });
+    const projects = await listProjectsInfo();
+    res.json({ ok: true, projects, homeDir: os.homedir() });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/sessions/new', requireAuth, async (req, res) => {
+  try {
+    let projectId = typeof req.body?.projectId === 'string' ? req.body.projectId.trim() : '';
+    const customPath = typeof req.body?.customPath === 'string' ? req.body.customPath.trim() : '';
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+    const model = typeof req.body?.model === 'string' ? req.body.model.trim() : '';
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+
+    if (customPath) {
+      const expanded = customPath.startsWith('~/') || customPath === '~'
+        ? join(os.homedir(), customPath.slice(1))
+        : customPath;
+      const absPath = resolve(expanded);
+      if (!existsSync(absPath) || !statSync(absPath).isDirectory()) {
+        return res.status(400).json({ ok: false, error: `目录不存在或不是文件夹: ${absPath}` });
+      }
+      const existing = await listProjectsInfo();
+      const matched = existing.find(p => p.path && resolve(p.path) === absPath);
+      if (matched) {
+        projectId = matched.id;
+      } else {
+        const newProjId = randomUUID();
+        const folderUri = pathToFileURL(absPath).href;
+        const resource = existsSync(join(absPath, '.git'))
+          ? { gitFolder: { folderUri } }
+          : { folder: { folderUri } };
+        await lsRpc('exa.language_server_pb.LanguageServerService', 'CreateProject', {
+          project: {
+            id: newProjId,
+            name: basename(absPath) || absPath,
+            projectResources: { resources: [resource] },
+            isWorkspaceOnly: false
+          }
+        });
+        projectId = newProjId;
+      }
+    }
+
+    const body = {};
+    if (projectId && projectId !== 'outside-of-project') body.projectId = projectId;
+    if (title) body.title = title;
+    if (model) body.model = model;
+    if (prompt) body.prompt = [{ text: prompt }];
+
+    const created = await lsRpc('product.v1.ConversationService', 'CreateConversation', body, 12000);
+    const newId = created?.conversation?.id;
+    if (!newId) throw new Error('未能获取到新会话 ID');
+
+    // Best-effort sync desktop Hub to the newly created conversation
+    try {
+      const target = await getActiveDesktopTarget();
+      if (target?.wsUrl) {
+        await cdpCall(target.wsUrl, async send => {
+          await send('Page.navigate', { url: `${target.origin}/c/${newId}` });
+        });
+      }
+    } catch {}
+
+    res.json({ ok: true, id: newId, conversation: created.conversation, sentPrompt: Boolean(prompt) });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
