@@ -2132,7 +2132,7 @@ async function openDocumentViewer(filePath) {
   }
 }
 
-/* Approvals & Misc */
+/* Approvals & Interactive Questions */
 async function fetchApprovals() {
   try {
     const res = await fetch('./api/approvals', { cache: 'no-store' });
@@ -2143,26 +2143,65 @@ async function fetchApprovals() {
       if (lastApprovalKey) { lastApprovalKey = ''; approvalCard.classList.remove('open'); }
       return;
     }
-    const key = pending.summary + '|' + (pending.actions || []).map(a => a.label).join(',');
+    const key = (pending.id || '') + '|' + (pending.title || '') + '|' + pending.summary + '|' + (pending.actions || []).map(a => a.label).join(',');
     if (key === lastApprovalKey) return;
     lastApprovalKey = key;
+    const headSpan = approvalCard.querySelector('.appr-head span:last-child');
+    if (headSpan) headSpan.textContent = pending.title || (pending.type === 'question' ? '模型向你提问' : '模型请求确认审批');
     approvalText.textContent = pending.summary;
-    approvalActions.innerHTML = (pending.actions || []).map(a =>
-      `<button type="button" class="appr-btn ${a.kind === 'deny' ? 'deny' : 'allow'}" data-label="${escapeHtml(a.label)}" data-submit="${pending.hasSubmit ? '1' : '0'}">${escapeHtml(a.label)}</button>`
+    const btnsHtml = (pending.actions || []).map((a, idx) =>
+      `<button type="button" class="appr-btn ${a.kind === 'deny' ? 'deny' : 'allow'}" data-id="${escapeHtml(pending.id || '')}" data-label="${escapeHtml(a.label)}" data-atype="${escapeHtml(a.actionType || '')}" data-idx="${a.index ?? idx}" data-submit="${pending.hasSubmit ? '1' : '0'}">${escapeHtml(a.label)}</button>`
     ).join('');
-    approvalActions.querySelectorAll('.appr-btn').forEach(btn => {
+    const customHtml = pending.allowCustom
+      ? `<div style="display:flex;gap:6px;width:100%;margin-top:6px"><input type="text" id="apprCustomInput" class="field-input" style="flex:1;padding:8px 10px;font-size:13px" placeholder="或输入自定义回答..." /><button type="button" class="appr-btn allow" id="apprCustomSubmit" style="flex:0 0 auto;padding:8px 12px">发送</button></div>`
+      : '';
+    approvalActions.innerHTML = btnsHtml + customHtml;
+    approvalActions.querySelectorAll('.appr-btn:not(#apprCustomSubmit)').forEach(btn => {
       btn.onclick = async () => {
         btn.disabled = true;
         try {
-          const r = await fetch('./api/approvals/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: btn.dataset.label, hasSubmit: btn.dataset.submit === '1' }) });
+          const r = await fetch('./api/approvals/action', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: btn.dataset.id || '',
+              label: btn.dataset.label,
+              actionType: btn.dataset.atype || '',
+              index: Number(btn.dataset.idx ?? -1),
+              hasSubmit: btn.dataset.submit === '1'
+            })
+          });
           const d = await r.json();
           if (!d.ok) throw new Error(d.error || '操作失败');
           lastApprovalKey = ''; approvalCard.classList.remove('open');
-          showToast('已确认：' + btn.dataset.label);
+          showToast('已提交：' + btn.dataset.label);
           setTimeout(() => { fetchMessages(true); fetchApprovals(); }, 800);
-        } catch (err) { btn.disabled = false; showToast('审批失败: ' + err.message); }
+        } catch (err) { btn.disabled = false; showToast('提交失败: ' + err.message); }
       };
     });
+    const customSubmit = document.getElementById('apprCustomSubmit');
+    const customInput = document.getElementById('apprCustomInput');
+    if (customSubmit && customInput) {
+      const submitCustom = async () => {
+        const val = customInput.value.trim();
+        if (!val) return;
+        customSubmit.disabled = true;
+        try {
+          const r = await fetch('./api/approvals/action', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: pending.id || '', actionType: 'ask-custom', customText: val, label: val })
+          });
+          const d = await r.json();
+          if (!d.ok) throw new Error(d.error || '提交失败');
+          lastApprovalKey = ''; approvalCard.classList.remove('open');
+          showToast('已发送回答');
+          setTimeout(() => { fetchMessages(true); fetchApprovals(); }, 800);
+        } catch (err) { customSubmit.disabled = false; showToast('提交失败: ' + err.message); }
+      };
+      customSubmit.onclick = submitCustom;
+      customInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitCustom(); } });
+    }
     approvalCard.classList.add('open');
   } catch {}
 }

@@ -1154,8 +1154,8 @@ app.post('/api/permissions/select', requireAuth, async (req, res) => {
 
 const SCAN_APPROVALS_EXPR = `(() => {
   const EXCLUDE = '[data-agy-powertools-root],[data-agy-management-page],.surface-composer-card,.agy-composer-footer,nav,aside,header,[data-testid="agent-response"],[data-testid="user-input-step"]';
-  const ALLOW_RE = /^(?:allow(?:\\s+(?:once|this\\s+time|always))?|yes[,，]\\s*(?:allow|and\\s+always|save\\s+rule|仅本次允许|允许|在本会话|始终允许)|允许|允许一次|仅本次允许|始终允许|批准|同意|run|proceed|accept)/i;
-  const DENY_RE = /^(?:no(?:\\s*\\(|$)|deny|reject|decline|don't\\s+allow|cancel|否(?:\\s*[（(]|$)|拒绝|取消)/i;
+  const ALLOW_RE = /^(?:allow(?:\\s+(?:once|this\\s+time|always))?|yes[,，]\\s*(?:allow|and\\s+always|save\\s+rule|仅本次允许|允许|在本会话|始终允许)|允许|允许一次|仅本次允许|始终允许|批准|同意|run|proceed|accept|continue|继续)/i;
+  const DENY_RE = /^(?:no(?:\\s*\\(|$)|deny|reject|decline|don't\\s+allow|cancel|dismiss|skip|否(?:\\s*[（(]|$)|拒绝|取消|跳过)/i;
   const SUBMIT_RE = /^(?:submit|提交|确认)(?:\\s*[↵↩⏎])?$/i;
   const DESTRUCTIVE_RE = /^(?:delete|uninstall|remove|sign\\s*out|log\\s*out|quit|删除|卸载|退出登录)/i;
 
@@ -1167,6 +1167,63 @@ const SCAN_APPROVALS_EXPR = `(() => {
     return st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0';
   };
 
+  // 1. Native Antigravity ask_question interactive popup
+  const askOptions = Array.from(document.querySelectorAll('[data-testid="ask-question-option"]')).filter(isVisible);
+  const askWritein = document.querySelector('[data-testid="ask-question-writein"]');
+  if (askOptions.length > 0 || isVisible(askWritein)) {
+    const headerEl = document.querySelector('[data-testid="ask-question-header-text"]');
+    const progEl = document.querySelector('[data-testid="ask-question-progress"]');
+    const dismissEl = document.querySelector('[data-testid="ask-question-dismiss-button"]');
+    const title = '模型向你提问' + (progEl && progEl.innerText ? ' · ' + progEl.innerText.trim() : '');
+    let summary = headerEl ? (headerEl.innerText || '').trim() : '';
+    if (!summary && askOptions[0]) {
+      const card = askOptions[0].closest('[role="dialog"], section, div.rounded-xl, div.border') || askOptions[0].parentElement?.parentElement;
+      if (card) summary = (card.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 260);
+    }
+    const actions = askOptions.map((el, idx) => {
+      const txtEl = el.querySelector('[data-testid="ask-question-option-text"]') || el;
+      const label = (txtEl.innerText || txtEl.textContent || '').replace(/\\s+/g, ' ').trim();
+      return { label: label || ('选项 ' + (idx + 1)), kind: 'allow', actionType: 'ask-option', index: idx };
+    });
+    if (isVisible(dismissEl)) {
+      actions.push({ label: '跳过 / 关闭', kind: 'deny', actionType: 'ask-dismiss', index: -1 });
+    }
+    return JSON.stringify({
+      ok: true,
+      pending: {
+        type: 'question',
+        title,
+        summary: summary || '请选择一个选项或输入自定义回答',
+        allowCustom: isVisible(askWritein),
+        hasSubmit: false,
+        actions
+      }
+    });
+  }
+
+  // 2. Native Antigravity inline permission / computer confirmation cards
+  const permCard = Array.from(document.querySelectorAll('[data-testid="inline-permission-in-chat"], [data-testid="computer-confirmation-card"]')).find(isVisible);
+  if (permCard) {
+    const btns = Array.from(permCard.querySelectorAll('button,[role="button"],[role="radio"],[role="option"]')).filter(el => isVisible(el) && !el.disabled);
+    const actions = [];
+    let hasSubmit = false;
+    for (const b of btns) {
+      const label = (b.innerText || b.textContent || '').replace(/\\s+/g, ' ').trim();
+      if (!label || label.length > 90 || DESTRUCTIVE_RE.test(label)) continue;
+      if (SUBMIT_RE.test(label)) { hasSubmit = true; continue; }
+      actions.push({ label, kind: DENY_RE.test(label) ? 'deny' : 'allow', actionType: 'perm-btn' });
+    }
+    if (actions.length > 0) {
+      const msgEl = permCard.querySelector('[data-testid="computer-confirmation-message"]') || permCard;
+      const summary = (msgEl.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 420);
+      return JSON.stringify({
+        ok: true,
+        pending: { type: 'approval', title: '模型请求确认审批', summary, allowCustom: false, hasSubmit, actions }
+      });
+    }
+  }
+
+  // 3. Generic Allow/Deny fallback
   const candidates = Array.from(document.querySelectorAll('button,[role="button"],[role="radio"],[role="option"]')).filter(el => {
     if (!isVisible(el) || el.disabled) return false;
     if (el.closest(EXCLUDE)) return false;
@@ -1177,7 +1234,6 @@ const SCAN_APPROVALS_EXPR = `(() => {
 
   if (!candidates.length) return JSON.stringify({ ok: true, pending: null });
 
-  // Find smallest common prompt container around the first allow/deny button
   let box = candidates[0].parentElement;
   for (let i = 0; i < 6 && box && box !== document.body; i++) {
     const btns = Array.from(box.querySelectorAll('button,[role="button"],[role="radio"],[role="option"]'))
@@ -1195,13 +1251,14 @@ const SCAN_APPROVALS_EXPR = `(() => {
           actions.push({
             label,
             kind: DENY_RE.test(label) ? 'deny' : 'allow',
+            actionType: 'generic',
             isOption: b.getAttribute('role') === 'radio' || b.getAttribute('role') === 'option'
           });
         }
       }
       if (actions.length >= 2) {
         const fullText = (box.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 420);
-        return JSON.stringify({ ok: true, pending: { summary: fullText, hasSubmit, actions } });
+        return JSON.stringify({ ok: true, pending: { type: 'approval', title: '模型请求确认审批', summary: fullText, allowCustom: false, hasSubmit, actions } });
       }
     }
     box = box.parentElement;
@@ -1225,17 +1282,66 @@ app.get('/api/approvals', requireAuth, async (req, res) => {
 
 app.post('/api/approvals/action', requireAuth, async (req, res) => {
   const label = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
+  const actionType = typeof req.body?.actionType === 'string' ? req.body.actionType.trim() : '';
+  const index = Number.isInteger(req.body?.index) ? req.body.index : Number(req.body?.index ?? -1);
+  const customText = typeof req.body?.customText === 'string' ? req.body.customText.trim() : '';
   const hasSubmit = Boolean(req.body?.hasSubmit);
-  if (!label) return res.status(400).json({ ok: false, error: '缺少操作按钮' });
+  if (!label && !customText && actionType !== 'ask-dismiss') return res.status(400).json({ ok: false, error: '缺少操作按钮' });
   const target = await getActiveDesktopTarget();
   if (!target?.wsUrl) return res.status(503).json({ ok: false, error: '电脑端未在线' });
   try {
     const raw = await cdpCall(target.wsUrl, async send => {
-      const expr = `((wantLabel, needSubmit) => {
+      if (actionType === 'ask-custom' && customText) {
+        const focused = await send('Runtime.evaluate', {
+          returnByValue: true,
+          expression: `(() => {
+            const el = document.querySelector('[data-testid="ask-question-writein"] input, [data-testid="ask-question-writein"] textarea, [data-testid="ask-question-writein"][contenteditable="true"], [data-testid="ask-question-writein"]');
+            if (!el) return false;
+            el.click();
+            el.focus();
+            return true;
+          })()`
+        });
+        if (!focused?.result?.value) return JSON.stringify({ ok: false, error: '未找到自定义回答输入框' });
+        await new Promise(r => setTimeout(r, 80));
+        await send('Input.insertText', { text: customText });
+        await new Promise(r => setTimeout(r, 120));
+        await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' });
+        await send('Input.dispatchKeyEvent', { type: 'char', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+        return JSON.stringify({ ok: true });
+      }
+
+      const expr = `((wantLabel, aType, idx, needSubmit) => {
         const EXCLUDE = '[data-agy-powertools-root],[data-agy-management-page],.surface-composer-card,.agy-composer-footer,nav,aside,header,[data-testid="agent-response"],[data-testid="user-input-step"]';
-        const SUBMIT_RE = /^(?:submit|提交|确认)(?:\\s*[↵↩⏎])?$/i;
-        const els = Array.from(document.querySelectorAll('button,[role="button"],[role="radio"],[role="option"]')).filter(el => {
-          if (el.disabled || el.closest(EXCLUDE)) return false;
+        const SUBMIT_RE = /^(?:submit|提交|确认|continue|继续)(?:\\s*[↵↩⏎])?$/i;
+        if (aType === 'ask-dismiss') {
+          const btn = document.querySelector('[data-testid="ask-question-dismiss-button"]');
+          if (!btn) return JSON.stringify({ ok: false, error: '提问弹窗已关闭' });
+          btn.click();
+          return JSON.stringify({ ok: true });
+        }
+        if (aType === 'ask-option') {
+          const opts = Array.from(document.querySelectorAll('[data-testid="ask-question-option"]')).filter(el => {
+            const r = el.getBoundingClientRect();
+            return r.width >= 10 && r.height >= 10;
+          });
+          const hit = (idx >= 0 && opts[idx]) || opts.find(el => {
+            const txtEl = el.querySelector('[data-testid="ask-question-option-text"]') || el;
+            return (txtEl.innerText || txtEl.textContent || '').replace(/\\s+/g, ' ').trim() === wantLabel;
+          });
+          if (!hit) return JSON.stringify({ ok: false, error: '该选项已消失或已提交' });
+          hit.click();
+          setTimeout(() => {
+            const sub = Array.from(document.querySelectorAll('button,[role="button"]')).find(b => !b.disabled && !b.closest(EXCLUDE) && SUBMIT_RE.test((b.innerText || '').trim()));
+            if (sub) sub.click();
+          }, 150);
+          return JSON.stringify({ ok: true });
+        }
+        const permCard = document.querySelector('[data-testid="inline-permission-in-chat"], [data-testid="computer-confirmation-card"]');
+        const scope = permCard || document;
+        const els = Array.from(scope.querySelectorAll('button,[role="button"],[role="radio"],[role="option"]')).filter(el => {
+          if (el.disabled || (!permCard && el.closest(EXCLUDE))) return false;
           const r = el.getBoundingClientRect();
           return r.width >= 10 && r.height >= 10;
         });
@@ -1244,12 +1350,12 @@ app.post('/api/approvals/action', requireAuth, async (req, res) => {
         hit.click();
         if (needSubmit) {
           setTimeout(() => {
-            const sub = Array.from(document.querySelectorAll('button,[role="button"]')).find(b => !b.disabled && !b.closest(EXCLUDE) && SUBMIT_RE.test((b.innerText || '').trim()));
+            const sub = Array.from(scope.querySelectorAll('button,[role="button"]')).find(b => !b.disabled && SUBMIT_RE.test((b.innerText || '').trim()));
             if (sub) sub.click();
           }, 120);
         }
         return JSON.stringify({ ok: true });
-      })(${JSON.stringify(label)}, ${JSON.stringify(hasSubmit)})`;
+      })(${JSON.stringify(label)}, ${JSON.stringify(actionType)}, ${JSON.stringify(index)}, ${JSON.stringify(hasSubmit)})`;
       const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true });
       return r?.result?.value || '{}';
     });
