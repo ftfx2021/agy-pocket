@@ -586,6 +586,40 @@
   html[data-theme="oled"] header { background: rgba(0,0,0,0.92); }
   html[data-theme="oled"] .composer-wrap { background: rgba(0,0,0,0.96); }
 
+  /* === Shared High-Contrast Readability for All Light/Bright Themes === */
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .code-wrap { background: #f1f5f9; border-color: var(--border-strong); }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .code-wrap pre { color: #0f172a; }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .code-head { background: #e2e8f0; color: #334155; }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .msg-assistant a { color: #0369a1; border-bottom-color: rgba(3,105,161,0.45); }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .tool-name,
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .queue-head,
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .diff-hunk { color: #1d4ed8; }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .thinking-body { color: #475569; }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .subagent-banner-head { color: #0e7490; }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .task-chip { color: #0e7490; background: rgba(14,116,144,0.1); border-color: rgba(14,116,144,0.3); }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .diff-add,
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .git-tag.added,
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .dir-git,
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .sess-group-head.running,
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .sess-running-badge,
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .model-cat-quota { color: #15803d; }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .diff-del,
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .git-tag.deleted,
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .appr-btn.deny { color: #b91c1c; }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .git-tag,
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .appr-head,
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .perm-warn { color: #b45309; }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .appr-text { color: #1e293b; }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .ctrl-pill.model { color: #6d28d9; background: rgba(124,58,237,0.1); border-color: rgba(124,58,237,0.35); }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .ctrl-pill.perm { color: #b45309; background: rgba(245,158,11,0.14); border-color: rgba(217,119,6,0.4); }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .ctrl-pill.usage { color: #15803d; background: rgba(34,197,94,0.12); border-color: rgba(22,163,74,0.38); }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .seg button.active,
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .tier-btn.active,
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .new-model-opt.active,
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .dir-chip.active { color: #0f172a; font-weight: 700; }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) #queueBar { background: rgba(255,255,255,0.96); color: #0f172a; }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) #approvalCard { background: #fffbeb; border-color: #f59e0b; color: #1e293b; }
+
   /* === Theme: Clean Daylight === */
   html[data-theme="light"] {
     --bg: #f3f6fb;
