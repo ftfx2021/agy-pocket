@@ -41,8 +41,8 @@
 
   /* Header */
   header {
-    display: flex; align-items: center; gap: 10px;
-    padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+    display: flex; align-items: center; gap: 6px;
+    padding: calc(8px + env(safe-area-inset-top)) 10px 8px;
     background: rgba(13,17,24,0.88); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
     border-bottom: 1px solid var(--border); flex-shrink: 0; z-index: 10;
   }
@@ -51,6 +51,9 @@
     color: var(--text); border-radius: 11px; height: 40px; min-width: 40px; padding: 0 11px;
     font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     cursor: pointer; flex-shrink: 0; transition: background .15s, border-color .15s;
+  }
+  header .icon-btn {
+    height: 36px; min-width: 36px; padding: 0 8px; gap: 4px; border-radius: 10px;
   }
   .icon-btn:active { background: var(--surface3); transform: scale(0.97); }
   .run-badge, .doc-badge {
@@ -61,10 +64,25 @@
   .doc-badge { background: var(--accent); color: #fff; }
   .title-wrap { flex: 1; min-width: 0; }
   .title { font-size: 15.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
-  .sub { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; margin-top: 2px; overflow: hidden; }
+  .sub {
+    font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px;
+    margin-top: 2px; overflow: hidden; white-space: nowrap; flex-wrap: nowrap; min-width: 0;
+  }
+  #statusText {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0;
+  }
   .ws-chip {
     background: var(--surface2); border: 1px solid var(--border); border-radius: 6px;
     padding: 1px 6px; font-size: 10.5px; color: var(--text-soft); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 88px; flex-shrink: 2;
+  }
+  @media (max-width: 400px) {
+    header .icon-btn {
+      height: 34px; min-width: 34px; padding: 0 7px; gap: 3px;
+    }
+    .ws-chip {
+      max-width: 68px;
+    }
   }
   .subagent-chip {
     display: inline-flex; align-items: center; gap: 4px;
