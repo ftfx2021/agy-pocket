@@ -55,7 +55,7 @@ if (!userConfig.authSecret) {
   try { writeFileSync(configPath, JSON.stringify(userConfig, null, 2)); } catch {}
 }
 const AUTH_SECRET = String(userConfig.authSecret);
-const COOKIE_NAME = 'agy2_chat_auth';
+const COOKIE_NAME = String(process.env.AGY_POCKET_COOKIE || userConfig.cookieName || 'agy2_chat_auth');
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function signToken(ts) {
@@ -671,7 +671,8 @@ async function listProjectsInfo() {
   return out;
 }
 
-async function sendPromptViaCdp(id, text) {
+async function sendPromptViaCdp(id, text, options = {}) {
+  const force = Boolean(options?.force);
   const target = await getActiveDesktopTarget();
   if (!target?.wsUrl) throw new Error('电脑端 Antigravity 未开启 CDP 或未运行');
   await cdpCall(target.wsUrl, async send => {
@@ -692,10 +693,12 @@ async function sendPromptViaCdp(id, text) {
       await new Promise(r => setTimeout(r, 200));
     }
 
-    // Guard: never inject text or report success if the agent is ALREADY running on this conversation
-    const alreadyBusy = await evalVal(`Boolean(document.querySelector('[data-testid="input-cancel-button"], [data-testid="send-button-loading"], [data-testid="send-button-pending"]'))`);
-    if (alreadyBusy) {
-      throw new Error('AGENT_BUSY');
+    // Guard: never inject text or report success if the agent is ALREADY running on this conversation (unless force-sending)
+    if (!force) {
+      const alreadyBusy = await evalVal(`Boolean(document.querySelector('[data-testid="input-cancel-button"], [data-testid="send-button-loading"], [data-testid="send-button-pending"]'))`);
+      if (alreadyBusy) {
+        throw new Error('AGENT_BUSY');
+      }
     }
 
     const focused = await evalVal(`(() => {
@@ -728,7 +731,7 @@ async function sendPromptViaCdp(id, text) {
       const state = await evalVal(`(() => {
         const btn = document.querySelector('[data-testid="send-button"]')
           || document.querySelector('[data-testid="agent-input-box"] button[type="submit"]')
-          || document.querySelector('button[aria-label="Send"], button[aria-label*="Send message"]');
+          || document.querySelector('button[aria-label="Send"], button[aria-label*="Send message"], button[aria-label*="Queue"]');
         if (btn && !btn.disabled) {
           btn.click();
           return 'clicked';
@@ -736,10 +739,11 @@ async function sendPromptViaCdp(id, text) {
         return btn ? 'disabled' : 'missing';
       })()`);
       if (state === 'clicked') { clickedSend = true; break; }
+      if (force && state === 'missing' && i >= 3) break;
     }
 
     const checkSubmitted = async () => evalVal(`(() => {
-      if (document.querySelector('[data-testid="input-cancel-button"], [data-testid="send-button-loading"], [data-testid="send-button-pending"]')) {
+      if (${!force} && document.querySelector('[data-testid="input-cancel-button"], [data-testid="send-button-loading"], [data-testid="send-button-pending"]')) {
         return true;
       }
       const el = document.querySelector('[aria-label="Message input"]')
@@ -879,6 +883,33 @@ app.post('/api/sessions/:id/send', requireAuth, async (req, res) => {
     }
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/sessions/:id/queue/:msgId/force', requireAuth, async (req, res) => {
+  const { id, msgId } = req.params;
+  if (!UUID_RE.test(id)) return res.status(400).json({ ok: false, error: 'Invalid session ID' });
+  const q = messageQueues.get(id);
+  const item = q?.find(x => x.id === msgId);
+  if (!item) return res.status(404).json({ ok: false, error: '排队消息不存在或已发送', queue: getSessionQueue(id) });
+  if (queueFlushing.has(id)) {
+    return res.status(409).json({ ok: false, error: '当前正在发送队列消息，请稍后再试', queue: getSessionQueue(id) });
+  }
+
+  queueFlushing.add(id);
+  try {
+    await sendPromptViaCdp(id, item.text, { force: true });
+    const latest = messageQueues.get(id) || [];
+    const next = latest.filter(x => x.id !== msgId);
+    if (next.length) messageQueues.set(id, next);
+    else messageQueues.delete(id);
+    queueIdleStreak.set(id, 0);
+    saveQueueState();
+    res.json({ ok: true, sent: item, queue: getSessionQueue(id) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message || '强制发送失败', queue: getSessionQueue(id) });
+  } finally {
+    queueFlushing.delete(id);
   }
 });
 

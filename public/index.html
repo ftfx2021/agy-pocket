@@ -364,6 +364,13 @@
     background: rgba(8,10,15,0.55); border: 1px solid var(--border); border-radius: 9px; padding: 6px 9px;
   }
   .queue-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .queue-force {
+    background: rgba(245,158,11,0.16); border: 1px solid rgba(245,158,11,0.45); color: #fcd34d;
+    border-radius: 7px; padding: 3px 8px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; white-space: nowrap;
+  }
+  .queue-force:active { transform: scale(0.96); }
+  .queue-force:disabled { opacity: 0.55; cursor: wait; }
   .queue-del {
     background: transparent; border: 0; color: var(--muted); padding: 4px; cursor: pointer;
     display: inline-flex; align-items: center; justify-content: center;
@@ -702,6 +709,8 @@
   :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .new-model-opt.active,
   :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .dir-chip.active { color: #0f172a; font-weight: 700; }
   :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) #queueBar { background: rgba(255,255,255,0.96); color: #0f172a; }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .queue-item { background: rgba(241,245,249,0.95); color: #0f172a; }
+  :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) .queue-force { color: #b45309; background: rgba(245,158,11,0.16); border-color: rgba(217,119,6,0.45); }
   :is(html[data-theme="light"], html[data-theme="xp"], html[data-theme="doraemon"]) #approvalCard { background: #fffbeb; border-color: #f59e0b; color: #1e293b; }
 
   /* === Theme: Clean Daylight === */
@@ -1379,9 +1388,35 @@ function renderQueueBar() {
     <div class="queue-item">
       <span style="font-size:11px;color:#93c5fd;font-weight:700">#${idx + 1}</span>
       <span class="queue-text">${escapeHtml(item.text)}</span>
+      <button type="button" class="queue-force" data-qid="${escapeHtml(item.id)}" aria-label="强制发送" title="忽略忙碌状态立即发送">${ic('zap')}<span>强发</span></button>
       <button type="button" class="queue-del" data-qid="${escapeHtml(item.id)}" aria-label="取消排队">${ic('x')}</button>
     </div>
   `).join('');
+  queueListEl.querySelectorAll('.queue-force').forEach(btn => {
+    btn.onclick = async () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      const origHtml = btn.innerHTML;
+      btn.textContent = '发送中…';
+      try {
+        const res = await fetch(`./api/sessions/${currentId}/queue/${btn.dataset.qid}/force`, { method: 'POST' });
+        const data = await res.json();
+        if (data.queue) {
+          currentQueue = data.queue;
+          renderQueueBar();
+          syncSendButton();
+        }
+        if (!data.ok) throw new Error(data.error || '强制发送失败');
+        showToast('已强制发送到电脑端会话');
+        setTimeout(() => { fetchSessions(); fetchMessages(true); }, 900);
+      } catch (err) {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+        hydrateIcons();
+        showToast('强发失败: ' + err.message);
+      }
+    };
+  });
   queueListEl.querySelectorAll('.queue-del').forEach(btn => {
     btn.onclick = async () => {
       try {
