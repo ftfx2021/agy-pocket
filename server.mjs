@@ -941,34 +941,16 @@ app.post('/api/sessions/:id/send', requireAuth, async (req, res) => {
   if (!UUID_RE.test(id) || !text) return res.status(400).json({ ok: false, error: '参数无效' });
 
   try {
-    const sessions = await listSessions();
-    const meta = sessions.find(s => s.id === id);
-    const q = getSessionQueue(id);
-    const isBusy = Boolean(meta?.running) || (meta?.activeSubagents?.length || 0) > 0 || q.length > 0 || (queueCooldownUntil.get(id) || 0) > Date.now();
-
-    if (isBusy) {
-      const item = { id: randomBytes(6).toString('hex'), text, createdAt: Date.now() };
-      if (!messageQueues.has(id)) messageQueues.set(id, []);
-      messageQueues.get(id).push(item);
-      queueIdleStreak.set(id, 0);
-      saveQueueState();
-      return res.json({ ok: true, queued: true, item, queue: getSessionQueue(id) });
-    }
-
+    let wasRunning = false;
     try {
-      await sendPromptViaCdp(id, text);
-      res.json({ ok: true, queued: false, queue: getSessionQueue(id) });
-    } catch (sendErr) {
-      if (sendErr?.message === 'AGENT_BUSY') {
-        const item = { id: randomBytes(6).toString('hex'), text, createdAt: Date.now() };
-        if (!messageQueues.has(id)) messageQueues.set(id, []);
-        messageQueues.get(id).push(item);
-        queueIdleStreak.set(id, 0);
-        saveQueueState();
-        return res.json({ ok: true, queued: true, item, queue: getSessionQueue(id) });
-      }
-      throw sendErr;
-    }
+      const sessions = await listSessions();
+      const meta = sessions.find(s => s.id === id);
+      wasRunning = Boolean(meta?.running || (meta?.activeSubagents?.length || 0) > 0);
+    } catch {}
+
+    // Pass directly through to Antigravity's native input/queue (single unified queue)
+    await sendPromptViaCdp(id, text, { force: true });
+    res.json({ ok: true, queued: false, nativeQueued: wasRunning, queue: getSessionQueue(id) });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }

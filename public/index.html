@@ -1426,8 +1426,8 @@ function syncSendButton() {
     sendBtn.setAttribute('aria-label', '停止当前执行');
   } else if (hasText && (currentRunning || currentQueue.length > 0)) {
     sendBtn.classList.add('queue-mode');
-    sendBtn.innerHTML = ic('clock');
-    sendBtn.setAttribute('aria-label', '加入发送队列');
+    sendBtn.innerHTML = ic('arrow-up');
+    sendBtn.setAttribute('aria-label', '发送到电脑端原生队列');
   } else {
     sendBtn.innerHTML = ic('arrow-up');
     sendBtn.setAttribute('aria-label', '发送');
@@ -1972,7 +1972,7 @@ async function sendMessage() {
     currentQueue = data.queue || [];
     renderQueueBar();
     syncSendButton();
-    showToast(data.queued ? '会话执行中，已加入排队队列（空闲后自动发送）' : '已发送到电脑端会话');
+    showToast(data.nativeQueued ? '已直通电脑端（进入 AGY 原生队列）' : (data.queued ? '已加入排队队列' : '已发送到电脑端会话'));
     setTimeout(() => { fetchSessions(); fetchMessages(true); }, 900);
   } catch (err) {
     showToast('发送失败: ' + err.message);
