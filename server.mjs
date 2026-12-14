@@ -31,14 +31,15 @@ function getLiveLsConnection() {
           if (d.pid) {
             try { process.kill(Number(d.pid), 0); } catch { continue; }
           }
-          return { lsAddr: `127.0.0.1:${d.httpPort}`, csrf: String(d.csrfToken) };
+          return { lsAddr: `127.0.0.1:${d.httpPort}`, csrf: String(d.csrfToken), startedAt: item.mtime || 0 };
         } catch {}
       }
     } catch {}
   }
   return {
     lsAddr: process.env.ANTIGRAVITY_LS_ADDRESS || 'localhost:5387',
-    csrf: process.env.ANTIGRAVITY_CSRF_TOKEN || ''
+    csrf: process.env.ANTIGRAVITY_CSRF_TOKEN || '',
+    startedAt: 0
   };
 }
 
@@ -202,10 +203,18 @@ function parseWorkspaceName(uri) {
   return abs ? (basename(abs) || '独立会话') : '独立会话';
 }
 
-function detectActiveBackgroundTasks(id) {
+function detectActiveBackgroundTasks(id, lsStartedAt = 0) {
   const p = getTranscriptPath(id);
   if (!existsSync(p)) return [];
   try {
+    const st = statSync(p);
+    const now = Date.now();
+    // If transcript hasn't changed since before the current Antigravity server started,
+    // no background task from this transcript can still be running.
+    if (lsStartedAt > 0 && st.mtimeMs < lsStartedAt - 5000) return [];
+    // If transcript hasn't been touched in over 20 minutes, skip scanning stale sessions
+    if (now - st.mtimeMs > 20 * 60 * 1000) return [];
+
     const raw = readFileSync(p, 'utf-8');
     const lines = raw.split('\n').filter(Boolean).slice(-120);
     const runningTasks = new Map();
@@ -215,18 +224,49 @@ function detectActiveBackgroundTasks(id) {
       const c = String(o.content || '');
       if (o.status === 'RUNNING') {
         const m = c.match(/task id:\s*([^\s\n]+)/i);
-        if (m) runningTasks.set(m[1], { id: m[1], shortId: m[1].split('/').pop() || m[1], startedAt: o.created_at || '' });
+        if (m) {
+          const startedMs = o.created_at ? Date.parse(o.created_at) : 0;
+          runningTasks.set(m[1], {
+            id: m[1],
+            shortId: m[1].split('/').pop() || m[1],
+            startedAt: o.created_at || '',
+            startedMs
+          });
+        }
       }
-      if (c.includes('All your background tasks have been stopped')) {
+      if (c.includes('All your background tasks have been stopped') || c.includes('All your subagents and background tasks have been stopped')) {
         runningTasks.clear();
       }
       for (const tid of Array.from(runningTasks.keys())) {
-        if (c.includes(`Task id "${tid}" finished`) || c.includes(`Task id ${tid} finished`) || (c.includes(tid) && /finished|killed|stopped|cancelled/i.test(c))) {
+        const shortId = tid.split('/').pop() || tid;
+        if (
+          c.includes(`Task id "${tid}" finished`) ||
+          c.includes(`Task id ${tid} finished`) ||
+          (c.includes(tid) && /finished|killed|stopped|cancelled|terminated|exited/i.test(c)) ||
+          (c.includes(shortId) && /Task id .* finished|killed|stopped|cancelled/i.test(c))
+        ) {
           runningTasks.delete(tid);
         }
       }
     }
-    return Array.from(runningTasks.values());
+
+    // Filter out zombie tasks from before server restart or with stale task logs
+    const live = [];
+    for (const task of runningTasks.values()) {
+      if (lsStartedAt > 0 && task.startedMs > 0 && task.startedMs < lsStartedAt - 5000) continue;
+      const logPath = join(brainRoot, id, '.system_generated', 'tasks', `${task.shortId}.log`);
+      if (existsSync(logPath)) {
+        try {
+          const lst = statSync(logPath);
+          if (lsStartedAt > 0 && lst.mtimeMs < lsStartedAt - 5000) continue;
+          if (now - lst.mtimeMs > 10 * 60 * 1000) continue;
+        } catch {}
+      } else if (task.startedMs > 0 && now - task.startedMs > 10 * 60 * 1000) {
+        continue;
+      }
+      live.push({ id: task.id, shortId: task.shortId, startedAt: task.startedAt });
+    }
+    return live;
   } catch {
     return [];
   }
@@ -244,23 +284,30 @@ function isSubagentOrHidden(id, v) {
   return false;
 }
 
+let lastConvSessionsSnapshot = [];
+let lastConvSessionsAt = 0;
+
 async function listSessions() {
   const map = new Map();
   const hiddenIds = new Set();
   const subagentsByRoot = new Map();
-  const { lsAddr, csrf } = getLiveLsConnection();
+  const { lsAddr, csrf, startedAt: lsStartedAt } = getLiveLsConnection();
 
   let lsLoaded = false;
   if (csrf) {
     // 1. Primary source: persistent interactive conversations from ConversationService/ListConversations
     try {
       const [convData, projectsList] = await Promise.all([
-        lsRpc('product.v1.ConversationService', 'ListConversations', { pageSize: 100, includeArchived: false }, 2500),
+        lsRpc('product.v1.ConversationService', 'ListConversations', { pageSize: 100, includeArchived: false }, 5000),
         listProjectsInfo().catch(() => [])
       ]);
       const projById = new Map(projectsList.map(p => [p.id, p]));
       const convs = convData?.conversations || [];
-      if (convs.length > 0) lsLoaded = true;
+      if (convs.length > 0) {
+        lsLoaded = true;
+        lastConvSessionsSnapshot = convs;
+        lastConvSessionsAt = Date.now();
+      }
       for (const c of convs) {
         const id = c?.id;
         if (!UUID_RE.test(id)) continue;
@@ -276,13 +323,14 @@ async function listSessions() {
         const proj = projById.get(pid);
         const mainRunning = c?.state?.runState === 'RUN_STATE_RUNNING';
         const waitingForUser = /WAITING/i.test(String(c?.state?.runState || ''));
-        const activeBgTasks = hasTranscript ? detectActiveBackgroundTasks(id) : [];
+        const activeBgTasks = hasTranscript ? detectActiveBackgroundTasks(id, lsStartedAt) : [];
         map.set(id, {
           id,
           title,
           mainRunning,
           running: mainRunning || activeBgTasks.length > 0,
           waitingForUser,
+          hasConvState: true,
           queueCount: getSessionQueue(id).length,
           activeSubagents: [],
           activeBgTasks,
@@ -292,7 +340,35 @@ async function listSessions() {
           hasTranscript
         });
       }
-    } catch {}
+    } catch {
+      // Transient timeout while another session is busy: preserve recent session list so clients never lose currentId
+      if (lastConvSessionsSnapshot.length > 0 && Date.now() - lastConvSessionsAt < 60 * 1000) {
+        lsLoaded = true;
+        for (const c of lastConvSessionsSnapshot) {
+          const id = c?.id;
+          if (!UUID_RE.test(id) || c?.metadata?.parentConversationId) continue;
+          const tPath = getTranscriptPath(id);
+          const hasTranscript = existsSync(tPath);
+          const mtime = Date.parse(c?.state?.updateTime || c?.metadata?.createTime || 0) || (hasTranscript ? statSync(tPath).mtimeMs : 0);
+          const title = (c?.annotations?.title || c?.state?.summary || '').trim() || (hasTranscript ? peekFirstUserMessage(id) : '') || `新会话 ${id.slice(0, 8)}`;
+          map.set(id, {
+            id,
+            title,
+            mainRunning: false,
+            running: false,
+            waitingForUser: false,
+            hasConvState: false,
+            queueCount: getSessionQueue(id).length,
+            activeSubagents: [],
+            activeBgTasks: [],
+            workspace: '独立会话',
+            workspacePath: null,
+            mtime,
+            hasTranscript
+          });
+        }
+      }
+    }
 
     // 2. Live enrichment: active trajectories & running subagents from GetAllCascadeTrajectories
     try {
@@ -312,6 +388,9 @@ async function listSessions() {
             hiddenIds.add(id);
             map.delete(id);
             if (v?.status === 'CASCADE_RUN_STATUS_RUNNING' && !v?.killed) {
+              const subMtime = Date.parse(v?.lastModifiedTime || 0) || 0;
+              const isFreshSub = (!subMtime || (Date.now() - subMtime < 20 * 60 * 1000 && (!lsStartedAt || subMtime >= lsStartedAt - 5000)));
+              if (!isFreshSub) continue;
               const meta = v?.trajectoryMetadata || {};
               const rootId = meta.rootConversationId || meta.parentConversationId || meta.sourceMetadata?.tool?.conversationId || '';
               if (UUID_RE.test(rootId)) {
@@ -329,14 +408,17 @@ async function listSessions() {
           const mtime = Date.parse(v?.lastModifiedTime || 0) || (hasTranscript ? statSync(tPath).mtimeMs : 0);
           const wsUri = v?.workspaces?.[0]?.workspaceFolderAbsoluteUri || v?.trajectoryMetadata?.workspaceUris?.[0] || null;
           const wsAbsPath = parseWorkspacePath(wsUri);
-          const mainRunning = v?.status === 'CASCADE_RUN_STATUS_RUNNING';
+          const mainRunning = v?.status === 'CASCADE_RUN_STATUS_RUNNING' && (!lsStartedAt || !mtime || mtime >= lsStartedAt - 5000);
           const waitingForUser = /WAITING/i.test(String(v?.status || ''));
-          const activeBgTasks = hasTranscript ? detectActiveBackgroundTasks(id) : [];
+          const activeBgTasks = hasTranscript ? detectActiveBackgroundTasks(id, lsStartedAt) : [];
 
           if (map.has(id)) {
             const existing = map.get(id);
-            existing.mainRunning = existing.mainRunning || mainRunning;
-            existing.running = existing.running || mainRunning || activeBgTasks.length > 0;
+            // Trust ConversationService runState when available; only fall back to trajectory status if absent
+            if (!existing.hasConvState) {
+              existing.mainRunning = existing.mainRunning || mainRunning;
+            }
+            existing.running = existing.mainRunning || activeBgTasks.length > 0 || existing.activeBgTasks.length > 0;
             existing.waitingForUser = existing.waitingForUser || waitingForUser;
             existing.queueCount = getSessionQueue(id).length;
             if (activeBgTasks.length > existing.activeBgTasks.length) existing.activeBgTasks = activeBgTasks;
@@ -436,10 +518,10 @@ function cleanGenericOutput(raw = '') {
     .slice(0, 4000);
 }
 
-function readSessionMessages(id) {
-  if (!UUID_RE.test(id)) return [];
+function readSessionMessages(id, limit = 160) {
+  if (!UUID_RE.test(id)) return { messages: [], totalCount: 0, hasMore: false };
   const p = getTranscriptPath(id);
-  if (!existsSync(p)) return [];
+  if (!existsSync(p)) return { messages: [], totalCount: 0, hasMore: false };
   const lines = readFileSync(p, 'utf-8').split('\n');
   const parsed = [];
   for (const line of lines) {
@@ -500,7 +582,10 @@ function readSessionMessages(id) {
       }
     }
   }
-  return items.slice(-160);
+  const totalCount = items.length;
+  const maxItems = Number.isFinite(limit) && limit > 0 ? Math.min(limit, 5000) : 160;
+  const sliced = totalCount > maxItems ? items.slice(-maxItems) : items;
+  return { messages: sliced, totalCount, hasMore: totalCount > sliced.length };
 }
 
 const app = express();
@@ -622,7 +707,7 @@ function getSessionQueue(id) {
 }
 
 async function lsRpc(service, method, body = {}, timeoutMs = 8000) {
-  const { lsAddr, csrf } = getLiveLsConnection();
+  const { lsAddr, csrf, startedAt: lsStartedAt } = getLiveLsConnection();
   const res = await fetch(`http://${lsAddr}/${service}/${method}`, {
     method: 'POST',
     headers: {
@@ -828,7 +913,8 @@ app.get('/api/sessions/:id/messages', requireAuth, async (req, res) => {
   const { id } = req.params;
   if (!UUID_RE.test(id)) return res.status(400).json({ ok: false, error: 'Invalid session ID' });
   try {
-    const messages = readSessionMessages(id);
+    const reqLimit = Number.parseInt(String(req.query.limit || '160'), 10);
+    const { messages, totalCount, hasMore } = readSessionMessages(id, Number.isFinite(reqLimit) && reqLimit > 0 ? reqLimit : 160);
     const sessions = await listSessions();
     const meta = sessions.find(s => s.id === id) || null;
     res.json({
@@ -840,6 +926,8 @@ app.get('/api/sessions/:id/messages', requireAuth, async (req, res) => {
       activeBgTasks: meta?.activeBgTasks || [],
       queue: getSessionQueue(id),
       meta,
+      totalCount,
+      hasMore,
       messages
     });
   } catch (err) {
@@ -1098,7 +1186,7 @@ app.get('/api/permissions', requireAuth, async (req, res) => {
   }
 
   // Fallback from LS annotations if needed
-  const { lsAddr, csrf } = getLiveLsConnection();
+  const { lsAddr, csrf, startedAt: lsStartedAt } = getLiveLsConnection();
   if (!preset && UUID_RE.test(convId) && csrf) {
     try {
       const r = await fetch(`http://${lsAddr}/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories`, {
@@ -2073,6 +2161,13 @@ app.post('/api/sessions/new', requireAuth, async (req, res) => {
 });
 
 app.use('/', requireAuth, express.static(join(__dirname, 'public')));
+
+app.use((err, req, res, next) => {
+  if (req.path.startsWith('/api/')) {
+    return res.status(err?.status || 500).json({ ok: false, error: err?.message || '服务器内部错误' });
+  }
+  next(err);
+});
 
 http.createServer(app).listen(PORT, HOST, () => {
   console.log(`🚀 AGY Pocket running on http://${HOST}:${PORT}`);
