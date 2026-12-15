@@ -1729,6 +1729,11 @@ app.get('/api/file', requireAuth, (req, res) => {
 app.get('/api/file/raw', requireAuth, (req, res) => {
   const checked = isAllowedFilePath(req.query?.path);
   if (!checked) return res.status(404).end();
+  if (req.query.download === '1') {
+    const fname = basename(checked.abs);
+    const fallback = fname.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
+    res.setHeader('Content-Disposition', `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(fname)}`);
+  }
   res.sendFile(checked.abs, { dotfiles: 'allow' });
 });
 
