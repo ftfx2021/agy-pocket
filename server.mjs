@@ -1620,18 +1620,38 @@ function classifyExt(filePath) {
 function isAllowedFilePath(rawPath) {
   if (!rawPath || typeof rawPath !== 'string') return null;
   let cleaned = rawPath.trim();
+  // Strip markdown/editor line anchors (#L10-L20)
+  cleaned = cleaned.replace(/#L\d+(-L?\d+)?$/i, '');
   if (cleaned.startsWith('file://')) {
-    cleaned = cleaned.replace(/#L\d+(-L?\d+)?$/i, '');
-    try { cleaned = fileURLToPath(cleaned); } catch { return null; }
+    try {
+      cleaned = fileURLToPath(cleaned);
+    } catch {
+      cleaned = decodeURIComponent(cleaned.replace(/^file:\/\/\//i, '').replace(/^file:\/\//i, ''));
+      if (process.platform !== 'win32' && !cleaned.startsWith('/')) cleaned = '/' + cleaned;
+    }
   } else {
-    cleaned = cleaned.replace(/#L\d+(-L?\d+)?$/i, '');
+    try { cleaned = decodeURIComponent(cleaned); } catch {}
+    // Handle "/C:/path/to/file" produced by some URL parsers on Windows
+    if (process.platform === 'win32' && /^\/[A-Za-z]:[\\/]/.test(cleaned)) {
+      cleaned = cleaned.slice(1);
+    }
   }
+  // Strip trailing :line or :line:col (without touching Windows drive letter C:)
+  cleaned = cleaned.replace(/(?<=[^\\/:]):\d+(?::\d+)?$/, '');
+
   const abs = resolve(cleaned);
-  const home = resolve(os.homedir());
-  const rel = relative(home, abs);
-  if (rel.startsWith('..') || isAbsolute(rel)) return null;
   const normalized = abs.replace(/\\/g, '/');
   if (BLOCKED_PATH_RE.test(normalized)) return null;
+
+  if (process.platform === 'win32') {
+    if (!/^[A-Za-z]:\//.test(normalized)) return null;
+    if (/^[A-Za-z]:\/(Windows|Program Files|Program Files \(x86\)|ProgramData)\//i.test(normalized)) return null;
+  } else {
+    const home = resolve(os.homedir());
+    const rel = relative(home, abs);
+    if (rel.startsWith('..') || isAbsolute(rel)) return null;
+  }
+
   if (!existsSync(abs)) return null;
   const st = statSync(abs);
   if (!st.isFile()) return null;
@@ -1709,7 +1729,7 @@ app.get('/api/file', requireAuth, (req, res) => {
 app.get('/api/file/raw', requireAuth, (req, res) => {
   const checked = isAllowedFilePath(req.query?.path);
   if (!checked) return res.status(404).end();
-  res.sendFile(checked.abs);
+  res.sendFile(checked.abs, { dotfiles: 'allow' });
 });
 
 /* === Feature 3: Mac caffeinate & system status === */
