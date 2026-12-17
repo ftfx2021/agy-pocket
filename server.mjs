@@ -172,6 +172,32 @@ function getTranscriptPath(id) {
   return join(brainRoot, id, '.system_generated', 'logs', 'transcript.jsonl');
 }
 
+function getFullTranscriptPath(id) {
+  return join(brainRoot, id, '.system_generated', 'logs', 'transcript_full.jsonl');
+}
+
+const fullTranscriptCache = new Map(); // id -> { mtimeMs, size, lines }
+function getFullTranscriptLines(id) {
+  const fp = getFullTranscriptPath(id);
+  if (!existsSync(fp)) return null;
+  try {
+    const st = statSync(fp);
+    const cached = fullTranscriptCache.get(id);
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+      return cached.lines;
+    }
+    const lines = readFileSync(fp, 'utf-8').split('\n');
+    if (fullTranscriptCache.size >= 5) {
+      const oldestKey = fullTranscriptCache.keys().next().value;
+      if (oldestKey) fullTranscriptCache.delete(oldestKey);
+    }
+    fullTranscriptCache.set(id, { mtimeMs: st.mtimeMs, size: st.size, lines });
+    return lines;
+  } catch {
+    return null;
+  }
+}
+
 function peekFirstUserMessage(id) {
   const p = getTranscriptPath(id);
   if (!existsSync(p)) return '';
@@ -524,20 +550,38 @@ function readSessionMessages(id, limit = 160) {
   if (!existsSync(p)) return { messages: [], totalCount: 0, hasMore: false };
   const lines = readFileSync(p, 'utf-8').split('\n');
   const parsed = [];
-  for (const line of lines) {
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const line = lines[lineIdx];
     if (!line.trim()) continue;
-    try { parsed.push(JSON.parse(line)); } catch {}
+    try { parsed.push({ lineIdx, obj: JSON.parse(line) }); } catch {}
   }
+
+  let fullLines = null;
+  const resolveFullObj = (lineIdx, obj) => {
+    const tf = Array.isArray(obj.truncated_fields) ? obj.truncated_fields : [];
+    const hasTruncMarker =
+      tf.includes('content') ||
+      tf.includes('thinking') ||
+      /<truncated \d+ bytes>/i.test(String(obj.content || '')) ||
+      /<truncated \d+ bytes>/i.test(String(obj.thinking || ''));
+    if (!hasTruncMarker) return obj;
+    if (fullLines === null) fullLines = getFullTranscriptLines(id) || [];
+    const rawFull = fullLines[lineIdx];
+    if (!rawFull) return obj;
+    try { return JSON.parse(rawFull); } catch { return obj; }
+  };
 
   const items = [];
   const NOISE_TOOLS = new Set(['update_focus', 'update_steps']);
 
   for (let i = 0; i < parsed.length; i++) {
-    const obj = parsed[i];
-    if (obj.type === 'USER_INPUT' && obj.content) {
+    const { lineIdx, obj: rawObj } = parsed[i];
+    if (rawObj.type === 'USER_INPUT' && rawObj.content) {
+      const obj = resolveFullObj(lineIdx, rawObj);
       const text = extractUserText(obj.content);
       if (text) items.push({ role: 'user', text, time: obj.created_at || '' });
-    } else if (obj.type === 'PLANNER_RESPONSE') {
+    } else if (rawObj.type === 'PLANNER_RESPONSE') {
+      const obj = resolveFullObj(lineIdx, rawObj);
       const thinking = (obj.thinking || '').trim();
       const text = (obj.content || '').trim();
       const rawCalls = Array.isArray(obj.tool_calls) ? obj.tool_calls : [];
@@ -553,8 +597,8 @@ function readSessionMessages(id, limit = 160) {
           const name = tc?.name || tc?.function?.name || 'tool';
           const args = parseToolArgs(tc?.arguments || tc?.args);
           let output = '';
-          if (gIdx < parsed.length && parsed[gIdx]?.type === 'GENERIC') {
-            output = cleanGenericOutput(parsed[gIdx].content || '');
+          if (gIdx < parsed.length && parsed[gIdx]?.obj?.type === 'GENERIC') {
+            output = cleanGenericOutput(parsed[gIdx].obj.content || '');
             gIdx++;
           }
           if (NOISE_TOOLS.has(name)) continue;
